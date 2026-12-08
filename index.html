@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#07111b" />
-    <meta name="description" content="在 3D 地球上探索世界各地正在发生的新闻。" />
-    <title>环球现场 · 世界新闻地球</title>
-    <script type="module" crossorigin src="/GUESS/assets/index-BjLIgHgb.js"></script>
-    <link rel="stylesheet" crossorigin href="/GUESS/assets/index-D9hVa1nJ.css">
+    <meta name="description" content="在 3D 地球上浏览全球新闻报道来源和自然事件。" />
+    <title>环球现场 · 全球新闻与自然事件</title>
+    <script type="module" crossorigin src="/GUESS/assets/index-CiFp-3BA.js"></script>
+    <link rel="stylesheet" crossorigin href="/GUESS/assets/index-4u806Bxo.css">
   </head>
   <body>
     <div class="app-shell">
@@ -16,7 +16,7 @@
           <span class="brand-mark" aria-hidden="true">◎</span>
           <span>环球现场<span class="brand-sub">WORLD DESK</span></span>
         </a>
-        <div class="edition"><span class="live-dot"></span> 全球新闻地图 <span class="edition-divider">/</span> 演示版</div>
+        <div class="edition"><span class="live-dot"></span> 全球新闻与自然事件 <span class="edition-divider">/</span> GDELT · NASA · USGS</div>
         <div class="topbar-right">
           <span class="today" id="today"></span>
           <button class="icon-button" id="reset-view" type="button" aria-label="重置地球视角" title="重置视角">⟳</button>
@@ -24,55 +24,63 @@
       </header>
 
       <main class="dashboard">
-        <section class="globe-section" aria-label="3D 新闻地球">
+        <section class="globe-section" aria-label="3D 全球新闻与自然事件地球">
           <div class="globe-heading">
             <div>
               <p class="eyebrow">THE WORLD, IN CONTEXT</p>
               <h1>世界正在发生什么</h1>
-              <p class="globe-caption">拖动旋转地球 · 滚轮缩放 · 选择光点查看新闻</p>
+              <p class="globe-caption">拖动旋转地球 · 滚轮缩放 · 选择光点查看详情</p>
             </div>
-            <div class="story-count"><strong id="story-count">06</strong><span>条精选报道</span></div>
+            <div class="globe-heading-side">
+              <button class="overview-toggle" id="overview-toggle" type="button" aria-pressed="false">全域透视</button>
+              <div class="story-count"><strong id="story-count">--</strong><span>条目</span></div>
+            </div>
           </div>
           <div class="globe-stage" id="globe-stage">
             <div class="orbital-label label-north">北纬 40°</div>
             <div class="orbital-label label-east">东经 116°</div>
+            <div class="impact-status" aria-live="polite">
+              <span class="impact-status-dot"></span>
+              <span><strong id="impact-title">正在载入全球新闻</strong><small id="impact-caption">连接 GDELT 新闻数据源</small></span>
+            </div>
             <div class="globe-vignette"></div>
             <div class="loading" id="loading">正在绘制地球…</div>
-            <div class="globe-hint"><span class="hint-dot"></span> 新闻发生地</div>
+            <div class="globe-hint"><span class="hint-dot"></span><span id="globe-hint-label">报道来源国</span></div>
           </div>
           <div class="globe-footer">
-            <span><i class="legend-marker"></i> 新闻地点</span>
-            <span class="footer-note">Natural Earth 地理数据 · 示例新闻</span>
+            <span><i class="legend-marker"></i><span id="map-legend-label">报道来源国 · 3D 分布示意</span></span>
+            <span class="footer-note">Natural Earth · GDELT · NASA EONET · USGS</span>
           </div>
         </section>
 
-        <aside class="news-panel" aria-label="新闻列表与详情">
+        <aside class="news-panel" aria-label="全球新闻和自然事件">
           <div class="panel-top">
             <div>
-              <p class="eyebrow">WORLD BRIEFING</p>
-              <h2>全球快讯</h2>
+              <p class="eyebrow">GLOBAL COVERAGE</p>
+              <h2 id="panel-title">全球新闻</h2>
             </div>
-            <span class="sample-badge">示例数据</span>
+            <span class="sample-badge" id="feed-status" role="status" aria-live="polite">正在连接</span>
           </div>
 
-          <div class="filter-row" id="filters" aria-label="按类别筛选">
+          <div class="content-tabs" id="content-tabs" role="tablist" aria-label="内容类型">
+            <button class="content-tab active" id="news-tab" type="button" role="tab" data-content="news" aria-selected="true">全球新闻 <span id="news-count">--</span></button>
+            <button class="content-tab" id="events-tab" type="button" role="tab" data-content="events" aria-selected="false">自然事件 <span id="events-count">--</span></button>
+          </div>
+
+          <div class="filter-row" id="filters" aria-label="按国家或类别筛选">
             <button class="filter-chip active" type="button" data-filter="全部">全部</button>
-            <button class="filter-chip" type="button" data-filter="科技">科技</button>
-            <button class="filter-chip" type="button" data-filter="环境">环境</button>
-            <button class="filter-chip" type="button" data-filter="经济">经济</button>
-            <button class="filter-chip" type="button" data-filter="社会">社会</button>
           </div>
 
           <div class="news-list" id="news-list" aria-live="polite"></div>
 
           <section class="detail-card" id="detail-card" aria-live="polite">
-            <div class="detail-kicker"><span class="detail-line"></span> 报道详情</div>
+            <div class="detail-kicker"><span class="detail-line"></span> 内容详情</div>
             <div id="detail-content"></div>
           </section>
 
           <div class="panel-footnote">
             <span class="info-icon">i</span>
-            <p>当前内容为演示用示例，并非实时新闻。接入新闻服务后即可展示实时报道。</p>
+            <p>全球新闻来自 GDELT；新闻地图点表示媒体来源国，不是事件地点。自然事件保留 NASA EONET 与 USGS 数据，坐标/脉冲按上游精度说明。</p>
           </div>
         </aside>
       </main>
