@@ -1,102 +1,33 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { geoCentroid, geoEquirectangular, geoGraticule, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldTopology from 'world-atlas/countries-110m.json';
+import { fetchGlobalNews, fetchLiveEvents, normalizeCountryName } from './news.js';
 import './style.css';
 
-const stories = [
-  {
-    id: 'singapore',
-    city: '新加坡',
-    country: '新加坡',
-    lat: 1.29,
-    lon: 103.85,
-    category: '科技',
-    time: '09:42',
-    title: '亚洲城市加速布局人工智能创新中心',
-    summary: '多家研究机构与科技企业宣布合作计划，聚焦人工智能应用、人才培养与跨境创新。该项目预计分阶段启动。',
-    source: '环球科技观察',
-    icon: '✳'
-  },
-  {
-    id: 'nairobi',
-    city: '内罗毕',
-    country: '肯尼亚',
-    lat: -1.29,
-    lon: 36.82,
-    category: '环境',
-    time: '08:56',
-    title: '东非启动区域绿色能源合作计划',
-    summary: '区域合作伙伴公布新的能源协作框架，计划推动可再生能源项目共享，并加强电网互联与社区供电。',
-    source: '地球与气候',
-    icon: '◉'
-  },
-  {
-    id: 'berlin',
-    city: '柏林',
-    country: '德国',
-    lat: 52.52,
-    lon: 13.4,
-    category: '经济',
-    time: '08:21',
-    title: '欧洲初创企业投资信心回升',
-    summary: '最新行业报告显示，部分欧洲市场的早期融资活动有所回暖，清洁技术与企业软件仍是关注领域。',
-    source: '国际商业简报',
-    icon: '↗'
-  },
-  {
-    id: 'santiago',
-    city: '圣地亚哥',
-    country: '智利',
-    lat: -33.45,
-    lon: -70.67,
-    category: '环境',
-    time: '07:48',
-    title: '安第斯山脉周边发布水资源协作倡议',
-    summary: '当地研究团队与社区组织提出跨区域监测方案，希望提升干旱预警能力并推动流域水资源长期管理。',
-    source: '南方通讯社',
-    icon: '◉'
-  },
-  {
-    id: 'tokyo',
-    city: '东京',
-    country: '日本',
-    lat: 35.68,
-    lon: 139.69,
-    category: '科技',
-    time: '07:16',
-    title: '东京公共交通试行新型无障碍导航',
-    summary: '新服务将车站设施与步行路线信息整合，测试阶段重点收集行动不便乘客的使用反馈。',
-    source: '亚洲城市新闻',
-    icon: '✳'
-  },
-  {
-    id: 'toronto',
-    city: '多伦多',
-    country: '加拿大',
-    lat: 43.65,
-    lon: -79.38,
-    category: '社会',
-    time: '06:35',
-    title: '社区图书馆推出跨代数字技能计划',
-    summary: '多家社区机构联合开设免费课程，帮助居民提升数字工具使用能力，并促进不同年龄群体交流。',
-    source: '北美社区报道',
-    icon: '⌂'
-  }
-];
-
-const categoryColors = {
-  科技: '#61c9f3',
-  环境: '#82d6a0',
-  经济: '#f3bd72',
-  社会: '#c4a5ff'
-};
+const categoryPalette = ['#61c9f3', '#82d6a0', '#f3bd72', '#c4a5ff', '#f28f8f', '#72d4c3'];
+const countryCentroids = makeCountryCentroids();
 
 const stage = document.querySelector('#globe-stage');
 const newsList = document.querySelector('#news-list');
 const detailContent = document.querySelector('#detail-content');
 const loading = document.querySelector('#loading');
 const storyCount = document.querySelector('#story-count');
+const feedStatus = document.querySelector('#feed-status');
+const liveDot = document.querySelector('.live-dot');
+const filters = document.querySelector('#filters');
+const contentTabs = document.querySelector('#content-tabs');
+const newsTab = document.querySelector('#news-tab');
+const eventsTab = document.querySelector('#events-tab');
+const newsCount = document.querySelector('#news-count');
+const eventsCount = document.querySelector('#events-count');
+const panelTitle = document.querySelector('#panel-title');
+const globeHintLabel = document.querySelector('#globe-hint-label');
+const mapLegendLabel = document.querySelector('#map-legend-label');
+const impactTitle = document.querySelector('#impact-title');
+const impactCaption = document.querySelector('#impact-caption');
+const overviewToggle = document.querySelector('#overview-toggle');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(stage.clientWidth, stage.clientHeight);
@@ -128,13 +59,48 @@ scene.add(rimLight);
 
 const globeGroup = new THREE.Group();
 scene.add(globeGroup);
+const targetGlobeQuaternion = new THREE.Quaternion();
+const impactGroup = new THREE.Group();
+globeGroup.add(impactGroup);
+let newsStories = [];
+let eventStories = [];
+let stories = [];
+let markerMeshes = [];
+const markerById = new Map();
+let activeContent = 'news';
+let selectedId = null;
+let currentFilter = '全部';
+let overviewMode = false;
+let newsFailed = false;
+let newsFromCache = false;
+let eventFailedSources = [];
+let eventsUnavailable = false;
+let pointerStart = null;
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+const impactRings = Array.from({ length: 3 }, () => {
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.055, 0.003, 8, 64),
+    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
+  );
+  impactGroup.add(ring);
+  return ring;
+});
+const impactCore = new THREE.Mesh(
+  new THREE.SphereGeometry(0.018, 16, 16),
+  new THREE.MeshBasicMaterial()
+);
+impactCore.position.z = 0.008;
+impactGroup.add(impactCore);
+const globeMaterial = new THREE.MeshStandardMaterial({
+  map: makeEarthTexture(),
+  roughness: 0.95,
+  metalness: 0
+});
 const globe = new THREE.Mesh(
   new THREE.SphereGeometry(1, 96, 64),
-  new THREE.MeshStandardMaterial({
-    map: makeEarthTexture(),
-    roughness: 0.95,
-    metalness: 0
-  })
+  globeMaterial
 );
 globeGroup.add(globe);
 
@@ -151,45 +117,30 @@ globeGroup.add(atmosphere);
 globeGroup.add(makeGrid());
 scene.add(makeStars());
 
-const markerMeshes = [];
-const markerById = new Map();
-let selectedId = stories[0].id;
-let currentFilter = '全部';
-let pointerStart = null;
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-
-for (const story of stories) {
-  const marker = createMarker(story);
-  globeGroup.add(marker);
-  markerMeshes.push(marker);
-  markerById.set(story.id, marker);
-}
-
+renderFilters();
 renderNewsList();
-selectStory(stories[0].id, false);
 setToday();
-loading.remove();
-storyCount.textContent = String(stories.length).padStart(2, '0');
+loadFeeds();
 
-document.querySelector('#filters').addEventListener('click', (event) => {
+filters.addEventListener('click', (event) => {
   const button = event.target.closest('[data-filter]');
   if (!button) return;
   currentFilter = button.dataset.filter;
-  document.querySelectorAll('.filter-chip').forEach((chip) => {
+  filters.querySelectorAll('.filter-chip').forEach((chip) => {
     chip.classList.toggle('active', chip === button);
   });
-  const visibleStories = stories.filter((story) => currentFilter === '全部' || story.category === currentFilter);
-  if (!visibleStories.some((story) => story.id === selectedId)) {
+  const visibleStories = stories.filter(matchesCurrentFilter);
+  if (visibleStories.length && !visibleStories.some((story) => story.id === selectedId)) {
     selectStory(visibleStories[0].id, false);
   } else {
     renderNewsList();
   }
-  for (const story of stories) {
-    const marker = markerById.get(story.id);
-    const visible = currentFilter === '全部' || story.category === currentFilter;
-    marker.visible = visible;
-  }
+  updateMarkerVisibility();
+});
+
+contentTabs.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-content]');
+  if (button && !button.disabled) setContentMode(button.dataset.content);
 });
 
 newsList.addEventListener('click', (event) => {
@@ -198,10 +149,18 @@ newsList.addEventListener('click', (event) => {
 });
 
 document.querySelector('#reset-view').addEventListener('click', () => {
+  overviewMode = false;
+  updateOverviewMode();
   camera.position.set(2.45, 1.35, 2.65);
   controls.target.set(0, 0, 0);
+  targetGlobeQuaternion.identity();
   controls.autoRotate = true;
   controls.update();
+});
+
+overviewToggle.addEventListener('click', () => {
+  overviewMode = !overviewMode;
+  updateOverviewMode();
 });
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
@@ -225,6 +184,172 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 window.addEventListener('resize', resize);
 animate();
 
+async function loadFeeds() {
+  const [newsResult, eventResult] = await Promise.allSettled([
+    fetchGlobalNews(countryCentroids),
+    fetchLiveEvents()
+  ]);
+  if (newsResult.status === 'fulfilled') {
+    newsStories = newsResult.value.stories;
+    newsFromCache = newsResult.value.fromCache;
+  } else {
+    newsFailed = true;
+    console.error('Unable to load global news:', newsResult.reason);
+  }
+  if (eventResult.status === 'fulfilled') {
+    eventStories = eventResult.value.stories;
+    eventFailedSources = eventResult.value.failedSources;
+    if (eventResult.value.failedSources.length) {
+      console.warn('Some live event sources failed:', eventResult.value.failedSources);
+    }
+  } else {
+    eventsUnavailable = true;
+    console.error('Unable to load live global events:', eventResult.reason);
+  }
+
+  newsCount.textContent = String(newsStories.length);
+  eventsCount.textContent = String(eventStories.length);
+  newsTab.disabled = newsStories.length === 0;
+  eventsTab.disabled = eventStories.length === 0;
+
+  for (const story of [...newsStories, ...eventStories]) {
+    const marker = createMarker(story);
+    marker.visible = false;
+    globeGroup.add(marker);
+    markerMeshes.push(marker);
+    markerById.set(story.id, marker);
+  }
+
+  if (newsStories.length || eventStories.length) {
+    setContentMode(newsStories.length ? 'news' : 'events');
+  } else {
+    feedStatus.textContent = '数据暂不可用';
+    feedStatus.classList.add('error');
+    liveDot.classList.add('error');
+    newsList.innerHTML = '<p class="feed-error">暂时无法连接全球新闻或自然事件数据源。请检查网络后重新加载。</p>';
+    detailContent.innerHTML = '<p class="detail-summary">没有展示虚构内容；数据源恢复后重新加载页面即可再次尝试。</p>';
+    storyCount.textContent = '00';
+  }
+  loading.remove();
+}
+
+function setContentMode(mode) {
+  activeContent = mode;
+  stories = mode === 'news' ? newsStories : eventStories;
+  currentFilter = '全部';
+  selectedId = null;
+  panelTitle.textContent = mode === 'news' ? '全球新闻' : '全球自然事件';
+  globeHintLabel.textContent = mode === 'news' ? '报道来源国' : '自然事件位置';
+  mapLegendLabel.textContent = mode === 'news'
+    ? '媒体来源国 · 3D 报道分布示意'
+    : '自然事件位置 · 坐标精度依来源而异';
+  newsTab.classList.toggle('active', mode === 'news');
+  newsTab.setAttribute('aria-selected', String(mode === 'news'));
+  eventsTab.classList.toggle('active', mode === 'events');
+  eventsTab.setAttribute('aria-selected', String(mode === 'events'));
+  renderFilters();
+  renderNewsList();
+  updateMarkerVisibility();
+
+  const sourceErrors = newsFailed || eventsUnavailable || eventFailedSources.length > 0;
+  const currentUnavailable = stories.length === 0;
+  feedStatus.textContent = currentUnavailable
+    ? '此数据源暂不可用'
+    : sourceErrors
+      ? '部分数据源不可用'
+      : mode === 'news'
+        ? newsFromCache ? 'GDELT · 缓存新闻' : 'GDELT · 全球新闻'
+        : 'NASA EONET + USGS · 自然事件';
+  feedStatus.classList.toggle('error', currentUnavailable || sourceErrors);
+  liveDot.classList.toggle('error', currentUnavailable || sourceErrors);
+  if (stories.length) selectStory(stories[0].id, false, false);
+  else {
+    newsList.innerHTML = mode === 'news'
+      ? '<p class="feed-error">无法加载全球新闻。请检查网络后重新加载。</p>'
+      : '<p class="feed-error">无法加载全球自然事件。请检查网络后重新加载。</p>';
+    detailContent.innerHTML = '<p class="detail-summary">当前没有展示虚构内容；连接恢复后重新加载页面即可再次尝试。</p>';
+    storyCount.textContent = '00';
+  }
+}
+
+function renderFilters() {
+  const filtersForContent = activeContent === 'news'
+    ? [...new Set(stories.map((story) => story.sourceCountry))]
+    : [...new Set(stories.map((story) => story.category))];
+  filters.innerHTML = ['全部', ...filtersForContent].map((filter, index) => `
+    <button class="filter-chip ${index === 0 ? 'active' : ''}" type="button" data-filter="${escapeHtml(filter)}">${escapeHtml(filter)}</button>
+  `).join('');
+}
+
+function matchesCurrentFilter(story) {
+  if (currentFilter === '全部') return true;
+  return activeContent === 'news'
+    ? story.sourceCountry === currentFilter
+    : story.category === currentFilter;
+}
+
+function updateMarkerVisibility() {
+  const visibleIds = new Set(stories.filter(matchesCurrentFilter).map((story) => story.id));
+  for (const marker of markerMeshes) {
+    marker.visible = visibleIds.has(marker.userData.storyId);
+    marker.userData.impactRing.visible = overviewMode && marker.visible;
+  }
+}
+
+function categoryColor(category) {
+  let hash = 0;
+  for (const character of category) {
+    hash = (hash * 31 + character.charCodeAt(0)) | 0;
+  }
+  return categoryPalette[Math.abs(hash) % categoryPalette.length];
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[character]);
+}
+
+function safeHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatEventDate(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return '时间未提供';
+  const formatted = new Intl.DateTimeFormat('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC'
+  }).format(date);
+  return `${formatted} UTC`;
+}
+
+function makeCountryCentroids() {
+  const countries = feature(worldTopology, worldTopology.objects.countries).features;
+  const centroids = new Map();
+  for (const country of countries) {
+    const name = country.properties?.name;
+    if (typeof name !== 'string' || !country.geometry) continue;
+    const centroid = geoCentroid(country);
+    if (centroid.every(Number.isFinite)) {
+      centroids.set(normalizeCountryName(name), centroid);
+    }
+  }
+  return centroids;
+}
+
 function makeEarthTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
@@ -241,44 +366,27 @@ function makeEarthTexture() {
   context.strokeStyle = 'rgba(134, 169, 152, 0.38)';
   context.lineWidth = 0.8;
   const countries = feature(worldTopology, worldTopology.objects.countries).features;
+  const projection = geoEquirectangular()
+    .scale(canvas.width / (2 * Math.PI))
+    .translate([canvas.width / 2, canvas.height / 2]);
+  const path = geoPath(projection, context);
 
   for (const country of countries) {
     if (!country.geometry) continue;
-    const polygons = country.geometry.type === 'Polygon'
-      ? [country.geometry.coordinates]
-      : country.geometry.coordinates;
     context.beginPath();
-    for (const polygon of polygons) {
-      for (const ring of polygon) {
-        ring.forEach(([longitude, latitude], index) => {
-          const x = ((longitude + 180) / 360) * canvas.width;
-          const y = ((90 - latitude) / 180) * canvas.height;
-          if (index === 0) context.moveTo(x, y);
-          else context.lineTo(x, y);
-        });
-        context.closePath();
-      }
-    }
+    path(country);
     context.fill('evenodd');
     context.stroke();
   }
 
   context.strokeStyle = 'rgba(125, 185, 210, 0.10)';
   context.lineWidth = 1;
-  for (let longitude = -180; longitude <= 180; longitude += 30) {
-    const x = ((longitude + 180) / 360) * canvas.width;
-    context.beginPath();
-    context.moveTo(x, 0);
-    context.lineTo(x, canvas.height);
-    context.stroke();
-  }
-  for (let latitude = -60; latitude <= 60; latitude += 30) {
-    const y = ((90 - latitude) / 180) * canvas.height;
-    context.beginPath();
-    context.moveTo(0, y);
-    context.lineTo(canvas.width, y);
-    context.stroke();
-  }
+  const graticule = geoGraticule()
+    .step([30, 30])
+    .extent([[-180, -85], [180, 85]])();
+  context.beginPath();
+  path(graticule);
+  context.stroke();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -333,7 +441,7 @@ function makeStars() {
 }
 
 function createMarker(story) {
-  const color = categoryColors[story.category];
+  const color = categoryColor(story.sourceCountry || story.category);
   const group = new THREE.Group();
   group.position.copy(latLonToVector(story.lat, story.lon, 1.018));
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), group.position.clone().normalize());
@@ -351,7 +459,16 @@ function createMarker(story) {
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false })
   );
   group.add(halo);
+  const impactRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.07, 0.0025, 8, 48),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false })
+  );
+  impactRing.rotation.x = Math.PI / 2;
+  impactRing.position.y = 0.004;
+  impactRing.visible = false;
+  group.add(impactRing);
   group.userData.halo = halo;
+  group.userData.impactRing = impactRing;
   group.userData.story = story;
   return group;
 }
@@ -367,14 +484,22 @@ function latLonToVector(latitude, longitude, radius) {
 }
 
 function renderNewsList() {
-  const filteredStories = stories.filter((story) => currentFilter === '全部' || story.category === currentFilter);
+  const filteredStories = stories.filter(matchesCurrentFilter);
+  if (!filteredStories.length) {
+    newsList.innerHTML = stories.length
+      ? '<p class="feed-error">当前筛选条件下没有内容。</p>'
+      : '<p class="feed-error">正在等待实时数据。</p>';
+    storyCount.textContent = '00';
+    return;
+  }
+
   newsList.innerHTML = filteredStories.map((story, index) => `
-    <button class="news-item ${story.id === selectedId ? 'selected' : ''}" type="button" data-story-id="${story.id}">
+    <button class="news-item ${story.id === selectedId ? 'selected' : ''}" type="button" data-story-id="${escapeHtml(story.id)}">
       <span class="news-number">${String(index + 1).padStart(2, '0')}</span>
       <span class="news-item-content">
-        <span class="news-meta"><span class="category-dot" style="--category-color:${categoryColors[story.category]}"></span>${story.category}<span class="meta-separator">·</span>${story.city}</span>
-        <span class="news-title">${story.title}</span>
-        <span class="news-time">${story.time} <span>当地时间</span></span>
+        <span class="news-meta"><span class="category-dot" style="--category-color:${categoryColor(story.sourceCountry || story.category)}"></span>${escapeHtml(activeContent === 'news' ? `${story.sourceCountry} · 媒体来源国` : `${story.category} · ${story.locationLabel}`)}</span>
+        <span class="news-title">${escapeHtml(story.title)}</span>
+        <span class="news-time">${escapeHtml(formatEventDate(story.date))}</span>
       </span>
       <span class="news-arrow" aria-hidden="true">↗</span>
     </button>
@@ -382,19 +507,68 @@ function renderNewsList() {
   storyCount.textContent = String(filteredStories.length).padStart(2, '0');
 }
 
-function selectStory(id, stopRotation = true) {
+function selectStory(id, stopRotation = true, focus = true) {
   const story = stories.find((item) => item.id === id);
   if (!story) return;
   selectedId = id;
   if (stopRotation) controls.autoRotate = false;
+  showImpact(story);
+  if (focus) {
+    targetGlobeQuaternion.setFromUnitVectors(
+      latLonToVector(story.lat, story.lon, 1).normalize(),
+      camera.position.clone().normalize()
+    );
+  }
   renderNewsList();
-  const color = categoryColors[story.category];
+  const isNews = activeContent === 'news';
+  const color = categoryColor(story.sourceCountry || story.category);
+  impactTitle.textContent = isNews ? `${story.sourceCountry} · 报道来源` : story.category;
+  impactCaption.textContent = isNews
+    ? '媒体来源国中心位置估算 · 非事件发生地'
+    : `${story.locationLabel} · ${story.locationAccuracy}`;
+  const sourceUrl = safeHttpUrl(story.sourceUrl);
+  const sourceLink = sourceUrl
+    ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(story.sourceName)}</a>`
+    : escapeHtml(story.sourceName);
   detailContent.innerHTML = `
-    <div class="detail-meta"><span class="detail-category" style="--category-color:${color}">${story.category}</span><span>${story.city}，${story.country}</span><span>${story.time}</span></div>
-    <h3>${story.title}</h3>
-    <p class="detail-summary">${story.summary}</p>
-    <div class="detail-source"><span class="source-avatar">${story.icon}</span><span><strong>${story.source}</strong><small>示例报道 · 非实时内容</small></span></div>
+    <div class="detail-meta"><span class="detail-category" style="--category-color:${color}">${escapeHtml(story.category)}</span><span>${escapeHtml(story.locationLabel)}</span><span>${escapeHtml(formatEventDate(story.date))}</span></div>
+    <h3>${escapeHtml(story.title)}</h3>
+    <p class="detail-summary">${escapeHtml(story.summary)}</p>
+    <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? '新闻地图位置' : '3D 影响效果'}</strong><small>${isNews ? '标记表示发布媒体所在国，不表示新闻事件发生地点。' : '位置标记与扩散脉冲为视觉示意，不代表实际影响范围。'}</small></span></div>
+    <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `GDELT 全球新闻 · ${escapeHtml(story.locationAccuracy)}` : `${story.sourceName === 'USGS' ? 'USGS 全球地震目录' : 'NASA EONET 活跃事件'} · ${escapeHtml(story.locationAccuracy)}`}</small></span></div>
   `;
+}
+
+function showImpact(story) {
+  const normal = latLonToVector(story.lat, story.lon, 1).normalize();
+  impactGroup.position.copy(normal.clone().multiplyScalar(1.022));
+  impactGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+  impactCore.material.color.set(categoryColor(story.sourceCountry || story.category));
+  for (const ring of impactRings) {
+    ring.material.color.set(categoryColor(story.sourceCountry || story.category));
+  }
+}
+
+function updateOverviewMode() {
+  overviewToggle.setAttribute('aria-pressed', String(overviewMode));
+  overviewToggle.textContent = overviewMode ? '退出全域透视' : '全域透视';
+  overviewToggle.classList.toggle('active', overviewMode);
+  globeMaterial.transparent = overviewMode;
+  globeMaterial.opacity = overviewMode ? 0.28 : 1;
+  globeMaterial.depthWrite = !overviewMode;
+  globeMaterial.needsUpdate = true;
+  controls.autoRotate = !overviewMode;
+  camera.position.set(0, 0, overviewMode ? 4.25 : 3.8);
+  targetGlobeQuaternion.identity();
+  for (const marker of markerMeshes) {
+    marker.userData.impactRing.visible = overviewMode && marker.visible;
+  }
+  impactCaption.textContent = overviewMode
+    ? `透视模式 · 显示地球两侧的${activeContent === 'news' ? '媒体来源国报道' : '活跃自然事件'}`
+    : activeContent === 'news'
+      ? '报道来源国分布 · 视觉示意'
+      : '3D 影响脉冲 · 动画示意';
+  controls.update();
 }
 
 function setToday() {
@@ -416,11 +590,23 @@ function resize() {
 function animate() {
   requestAnimationFrame(animate);
   const time = performance.now() * 0.001;
+  globeGroup.quaternion.slerp(targetGlobeQuaternion, 0.04);
+  impactRings.forEach((ring, index) => {
+    const phase = (time * 0.38 + index / impactRings.length) % 1;
+    ring.scale.setScalar(0.8 + phase * 3.8);
+    ring.material.opacity = (1 - phase) * 0.58;
+  });
   for (const marker of markerMeshes) {
     const pulse = 1 + Math.sin(time * 2.5 + marker.position.x * 5) * 0.11;
     marker.userData.halo.scale.setScalar(pulse);
     marker.userData.halo.material.opacity = marker.userData.storyId === selectedId ? 0.42 : 0.22;
     marker.scale.setScalar(marker.userData.storyId === selectedId ? 1.18 : 1);
+    const impactRing = marker.userData.impactRing;
+    if (overviewMode && impactRing.visible) {
+      const phase = (time * 0.32 + stories.indexOf(marker.userData.story) / stories.length) % 1;
+      impactRing.scale.setScalar(0.7 + phase * 2.2);
+      impactRing.material.opacity = (1 - phase) * 0.46;
+    }
   }
   controls.update();
   renderer.render(scene, camera);
