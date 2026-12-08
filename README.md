@@ -4,6 +4,8 @@
 
 在线演示：<https://poreqw.github.io/GUESS/>
 
+地球陆地轮廓使用 `world-atlas` 提供的 Natural Earth 110m 国家边界数据，适合全球示意浏览，不用于导航或精确测量。
+
 ## 本地运行
 
 ```bash

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { feature } from 'topojson-client';
+import worldTopology from 'world-atlas/countries-110m.json';
 import './style.css';
 
 const stories = [
@@ -236,30 +238,28 @@ function makeEarthTexture() {
   context.fillRect(0, 0, canvas.width, canvas.height);
 
   context.fillStyle = '#527b72';
-  context.strokeStyle = '#86a998';
-  context.lineWidth = 2;
-  const landmasses = [
-    [[-168, 70], [-145, 71], [-128, 57], [-124, 48], [-117, 32], [-105, 23], [-97, 17], [-83, 9], [-78, 25], [-65, 45], [-54, 51], [-61, 60], [-82, 67], [-105, 73], [-132, 72]],
-    [[-81, 12], [-70, 9], [-51, -2], [-44, -15], [-52, -29], [-66, -55], [-75, -43], [-80, -13]],
-    [[-18, 35], [4, 38], [28, 32], [42, 12], [50, -12], [35, -34], [18, -35], [4, -27], [-8, -5], [-16, 15]],
-    [[-11, 72], [10, 71], [28, 66], [42, 58], [58, 60], [72, 54], [88, 55], [103, 50], [120, 53], [137, 48], [151, 59], [170, 61], [179, 52], [166, 42], [145, 39], [134, 32], [122, 22], [111, 8], [101, 5], [91, 20], [78, 8], [67, 25], [56, 27], [47, 40], [34, 36], [24, 47], [12, 54], [-2, 50]],
-    [[112, -11], [130, -12], [151, -24], [153, -38], [137, -43], [116, -34]],
-    [[-53, 60], [-45, 59], [-40, 68], [-47, 82], [-58, 83], [-64, 75]],
-    [[130, 32], [135, 34], [141, 40], [145, 44], [141, 35]],
-    [[-8, 50], [-5, 58], [0, 58], [2, 51]],
-    [[47, -13], [50, -16], [49, -25], [44, -22]]
-  ];
+  context.strokeStyle = 'rgba(134, 169, 152, 0.38)';
+  context.lineWidth = 0.8;
+  const countries = feature(worldTopology, worldTopology.objects.countries).features;
 
-  for (const polygon of landmasses) {
+  for (const country of countries) {
+    if (!country.geometry) continue;
+    const polygons = country.geometry.type === 'Polygon'
+      ? [country.geometry.coordinates]
+      : country.geometry.coordinates;
     context.beginPath();
-    polygon.forEach(([longitude, latitude], index) => {
-      const x = ((longitude + 180) / 360) * canvas.width;
-      const y = ((90 - latitude) / 180) * canvas.height;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    });
-    context.closePath();
-    context.fill();
+    for (const polygon of polygons) {
+      for (const ring of polygon) {
+        ring.forEach(([longitude, latitude], index) => {
+          const x = ((longitude + 180) / 360) * canvas.width;
+          const y = ((90 - latitude) / 180) * canvas.height;
+          if (index === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        });
+        context.closePath();
+      }
+    }
+    context.fill('evenodd');
     context.stroke();
   }
 
