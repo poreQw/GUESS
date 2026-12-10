@@ -8,7 +8,7 @@
 
 新闻数据来自 [GDELT DOC API](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)，使用官方 JSONP 输出避开浏览器跨域限制，按最近一天查询并将成功结果缓存 5 分钟。每个来源国最多显示 5 条，以呈现更多国家的报道。新闻标记使用媒体来源国的国家中心估算位置，**不是报道中事件的发生地点**；新闻中的语言和来源链接来自上游数据。新闻地图上的标记与脉冲仅用于展示媒体报道来源分布。
 
-自然事件数据来自 [NASA EONET API v3](https://eonet.gsfc.nasa.gov/docs/v3) 和 [USGS 地震 GeoJSON feeds](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)。事件坐标和来源由上游提供；对于区域几何，地球标记使用估算范围中心。自然事件的 3D 脉冲仅是视觉示意，不代表经过测量的实际影响范围。若一个数据接口不可用，页面会标出部分数据源故障并继续显示可用来源；若某个视图的数据源不可用，则显示错误，不会用虚构内容替代。
+自然事件数据来自 [NASA EONET API v3](https://eonet.gsfc.nasa.gov/docs/v3) 和 [USGS 地震 GeoJSON feeds](https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php)。事件坐标和来源由上游提供；对于区域几何，地球标记使用估算范围中心。选择“野火”事件会显示程序生成的 3D 火焰、烟柱和余烬动画；野火与其他自然事件的脉冲都只是视觉示意，不代表真实火场范围、强度或测量影响范围。若一个数据接口不可用，页面会标出部分数据源故障并继续显示可用来源；若某个视图的数据源不可用，则显示错误，不会用虚构内容替代。
 
 点击“全域透视”可透过半透明地球查看球体两侧的新闻来源国或自然事件点；该视图是视觉演示，不代表地球内部测量数据。
 

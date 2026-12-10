@@ -93,6 +93,8 @@ const impactCore = new THREE.Mesh(
 );
 impactCore.position.z = 0.008;
 impactGroup.add(impactCore);
+const wildfireEffect = createWildfireEffect();
+globeGroup.add(wildfireEffect.group);
 const globeMaterial = new THREE.MeshStandardMaterial({
   map: makeEarthTexture(),
   roughness: 0.95,
@@ -238,6 +240,7 @@ function setContentMode(mode) {
   stories = mode === 'news' ? newsStories : eventStories;
   currentFilter = '全部';
   selectedId = null;
+  wildfireEffect.group.visible = false;
   panelTitle.textContent = mode === 'news' ? '全球新闻' : '全球自然事件';
   globeHintLabel.textContent = mode === 'news' ? '报道来源国' : '自然事件位置';
   mapLegendLabel.textContent = mode === 'news'
@@ -441,21 +444,23 @@ function makeStars() {
 }
 
 function createMarker(story) {
-  const color = categoryColor(story.sourceCountry || story.category);
+  const color = story.category === '野火'
+    ? '#ff7a22'
+    : categoryColor(story.sourceCountry || story.category);
   const group = new THREE.Group();
   group.position.copy(latLonToVector(story.lat, story.lon, 1.018));
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), group.position.clone().normalize());
   group.userData.storyId = story.id;
 
   const core = new THREE.Mesh(
-    new THREE.SphereGeometry(0.027, 16, 16),
+    new THREE.SphereGeometry(story.category === '野火' ? 0.012 : 0.027, 16, 16),
     new THREE.MeshBasicMaterial({ color })
   );
   core.userData.storyId = story.id;
   group.add(core);
 
   const halo = new THREE.Mesh(
-    new THREE.SphereGeometry(0.055, 16, 16),
+    new THREE.SphereGeometry(story.category === '野火' ? 0.03 : 0.055, 16, 16),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false })
   );
   group.add(halo);
@@ -513,6 +518,7 @@ function selectStory(id, stopRotation = true, focus = true) {
   selectedId = id;
   if (stopRotation) controls.autoRotate = false;
   showImpact(story);
+  updateWildfireEffect(story);
   if (focus) {
     targetGlobeQuaternion.setFromUnitVectors(
       latLonToVector(story.lat, story.lon, 1).normalize(),
@@ -525,6 +531,8 @@ function selectStory(id, stopRotation = true, focus = true) {
   impactTitle.textContent = isNews ? `${story.sourceCountry} · 报道来源` : story.category;
   impactCaption.textContent = isNews
     ? '媒体来源国中心位置估算 · 非事件发生地'
+    : story.category === '野火'
+      ? '野火 3D 火焰与烟柱动画 · 视觉示意'
     : `${story.locationLabel} · ${story.locationAccuracy}`;
   const sourceUrl = safeHttpUrl(story.sourceUrl);
   const sourceLink = sourceUrl
@@ -534,18 +542,230 @@ function selectStory(id, stopRotation = true, focus = true) {
     <div class="detail-meta"><span class="detail-category" style="--category-color:${color}">${escapeHtml(story.category)}</span><span>${escapeHtml(story.locationLabel)}</span><span>${escapeHtml(formatEventDate(story.date))}</span></div>
     <h3>${escapeHtml(story.title)}</h3>
     <p class="detail-summary">${escapeHtml(story.summary)}</p>
-    <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? '新闻地图位置' : '3D 影响效果'}</strong><small>${isNews ? '标记表示发布媒体所在国，不表示新闻事件发生地点。' : '位置标记与扩散脉冲为视觉示意，不代表实际影响范围。'}</small></span></div>
+    <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? '新闻地图位置' : story.category === '野火' ? '3D 野火效果' : '3D 影响效果'}</strong><small>${isNews ? '标记表示发布媒体所在国，不表示新闻事件发生地点。' : story.category === '野火' ? '火焰、烟柱与余烬为动画示意，不代表真实火场范围或强度。' : '位置标记与扩散脉冲为视觉示意，不代表实际影响范围。'}</small></span></div>
     <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `GDELT 全球新闻 · ${escapeHtml(story.locationAccuracy)}` : `${story.sourceName === 'USGS' ? 'USGS 全球地震目录' : 'NASA EONET 活跃事件'} · ${escapeHtml(story.locationAccuracy)}`}</small></span></div>
   `;
+}
+
+function createWildfireEffect() {
+  const group = new THREE.Group();
+  const groundGroup = new THREE.Group();
+  const flameGroup = new THREE.Group();
+  group.visible = false;
+  group.add(groundGroup, flameGroup);
+  const flameTexture = createFlameTexture();
+  const smokeTexture = createSmokeTexture();
+  const flames = [];
+  const flameCones = [];
+  const smoke = [];
+  const embers = [];
+
+  const groundGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.105, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xff3d12,
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    })
+  );
+  groundGlow.rotation.x = -Math.PI / 2;
+  groundGlow.position.y = 0.006;
+  groundGroup.add(groundGlow);
+
+  const burnRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.09, 0.004, 8, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xff6a20,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  burnRing.rotation.x = Math.PI / 2;
+  burnRing.position.y = 0.008;
+  groundGroup.add(burnRing);
+
+  for (let index = 0; index < 7; index += 1) {
+    const angle = index * 2.399;
+    const radius = index === 0 ? 0 : 0.018 + (index % 3) * 0.012;
+    const height = 0.15 + (index % 3) * 0.045;
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.032 + (index % 2) * 0.009, height, 12, 3),
+      new THREE.MeshBasicMaterial({
+        color: index % 3 === 0 ? 0xffc247 : 0xff5b16,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false
+      })
+    );
+    cone.userData = {
+      phase: index * 1.7,
+      baseX: Math.cos(angle) * radius,
+      baseZ: Math.sin(angle) * radius,
+      baseY: 0.018 + height / 2,
+      baseHeight: height
+    };
+    flameGroup.add(cone);
+    flameCones.push(cone);
+  }
+
+  for (let index = 0; index < 9; index += 1) {
+    const material = new THREE.SpriteMaterial({
+      map: flameTexture,
+      color: index % 3 === 0 ? 0xffb52c : 0xe94b16,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      toneMapped: false
+    });
+    const sprite = new THREE.Sprite(material);
+    const angle = index * 2.399;
+    const radius = 0.018 + (index % 3) * 0.018;
+    sprite.userData = {
+      phase: (index * 0.173) % 1,
+      speed: 0.72 + (index % 4) * 0.11,
+      rise: 0.12 + (index % 3) * 0.025,
+      baseX: Math.cos(angle) * radius,
+      baseZ: Math.sin(angle) * radius,
+      width: 0.058 + (index % 3) * 0.012,
+      height: 0.16 + (index % 2) * 0.035
+    };
+    flameGroup.add(sprite);
+    flames.push(sprite);
+  }
+
+  for (let index = 0; index < 16; index += 1) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeTexture,
+      color: index % 3 === 0 ? 0xb7afa2 : 0x9e9c94,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false
+    }));
+    sprite.userData = {
+      phase: (index * 0.137) % 1,
+      speed: 0.16 + (index % 4) * 0.025,
+      rise: 0.34 + (index % 5) * 0.045,
+      baseX: Math.sin(index * 2.1) * 0.04,
+      baseZ: Math.cos(index * 2.1) * 0.035,
+      width: 0.075 + (index % 4) * 0.02,
+      height: 0.08 + (index % 3) * 0.018
+    };
+    flameGroup.add(sprite);
+    smoke.push(sprite);
+  }
+
+  for (let index = 0; index < 18; index += 1) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: flameTexture,
+      color: index % 2 ? 0xffb52e : 0xff5a18,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      toneMapped: false
+    }));
+    sprite.userData = {
+      phase: (index * 0.191) % 1,
+      speed: 0.48 + (index % 5) * 0.09,
+      rise: 0.12 + (index % 4) * 0.04,
+      baseX: Math.sin(index * 1.7) * 0.065,
+      baseZ: Math.cos(index * 1.7) * 0.05,
+      width: 0.009 + (index % 3) * 0.003,
+      height: 0.012 + (index % 2) * 0.006
+    };
+    flameGroup.add(sprite);
+    embers.push(sprite);
+  }
+
+  return { group, groundGroup, flameGroup, flames, flameCones, smoke, embers, groundGlow, burnRing };
+}
+
+function createFlameTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 192;
+  const context = canvas.getContext('2d');
+  const outer = context.createRadialGradient(64, 124, 6, 64, 124, 82);
+  outer.addColorStop(0, 'rgba(255,239,130,0.95)');
+  outer.addColorStop(0.28, 'rgba(255,189,37,0.98)');
+  outer.addColorStop(0.62, 'rgba(255,92,16,0.83)');
+  outer.addColorStop(1, 'rgba(214,27,5,0)');
+  context.fillStyle = outer;
+  context.beginPath();
+  context.moveTo(64, 4);
+  context.bezierCurveTo(53, 38, 22, 57, 25, 111);
+  context.bezierCurveTo(8, 147, 30, 184, 64, 188);
+  context.bezierCurveTo(104, 183, 122, 148, 103, 111);
+  context.bezierCurveTo(104, 77, 80, 57, 64, 4);
+  context.fill();
+
+  const inner = context.createRadialGradient(63, 139, 2, 63, 139, 44);
+  inner.addColorStop(0, 'rgba(255,249,193,0.9)');
+  inner.addColorStop(0.42, 'rgba(255,223,105,0.9)');
+  inner.addColorStop(1, 'rgba(255,157,24,0)');
+  context.fillStyle = inner;
+  context.beginPath();
+  context.moveTo(64, 69);
+  context.bezierCurveTo(53, 91, 40, 113, 43, 143);
+  context.bezierCurveTo(44, 165, 55, 177, 66, 180);
+  context.bezierCurveTo(84, 166, 87, 144, 78, 124);
+  context.bezierCurveTo(76, 105, 70, 90, 64, 69);
+  context.fill();
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function createSmokeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  const gradient = context.createRadialGradient(64, 64, 8, 64, 64, 62);
+  gradient.addColorStop(0, 'rgba(78,79,75,0.52)');
+  gradient.addColorStop(0.48, 'rgba(92,94,88,0.34)');
+  gradient.addColorStop(1, 'rgba(88,91,88,0)');
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function updateWildfireEffect(story) {
+  const isWildfire = activeContent === 'events' && story.category === '野火';
+  wildfireEffect.group.visible = isWildfire;
+  impactGroup.visible = !isWildfire;
+  if (!isWildfire) return;
+  const normal = latLonToVector(story.lat, story.lon, 1).normalize();
+  wildfireEffect.group.position.copy(normal.clone().multiplyScalar(1.022));
+  wildfireEffect.group.quaternion.identity();
+  wildfireEffect.groundGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+  let tangentUp = new THREE.Vector3(0, 1, 0).addScaledVector(normal, -normal.y);
+  if (tangentUp.lengthSq() < 0.001) {
+    tangentUp = new THREE.Vector3(1, 0, 0).addScaledVector(normal, -normal.x);
+  }
+  const plumeDirection = normal.clone().multiplyScalar(0.65).add(tangentUp.normalize()).normalize();
+  wildfireEffect.flameGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), plumeDirection);
 }
 
 function showImpact(story) {
   const normal = latLonToVector(story.lat, story.lon, 1).normalize();
   impactGroup.position.copy(normal.clone().multiplyScalar(1.022));
   impactGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-  impactCore.material.color.set(categoryColor(story.sourceCountry || story.category));
+  const impactColor = story.category === '野火'
+    ? '#ff7a22'
+    : categoryColor(story.sourceCountry || story.category);
+  impactCore.material.color.set(impactColor);
   for (const ring of impactRings) {
-    ring.material.color.set(categoryColor(story.sourceCountry || story.category));
+    ring.material.color.set(impactColor);
   }
 }
 
@@ -599,7 +819,9 @@ function animate() {
   for (const marker of markerMeshes) {
     const pulse = 1 + Math.sin(time * 2.5 + marker.position.x * 5) * 0.11;
     marker.userData.halo.scale.setScalar(pulse);
-    marker.userData.halo.material.opacity = marker.userData.storyId === selectedId ? 0.42 : 0.22;
+    marker.userData.halo.material.opacity = marker.userData.storyId === selectedId
+      ? marker.userData.story.category === '野火' ? 0.3 : 0.42
+      : marker.userData.story.category === '野火' ? 0.12 : 0.22;
     marker.scale.setScalar(marker.userData.storyId === selectedId ? 1.18 : 1);
     const impactRing = marker.userData.impactRing;
     if (overviewMode && impactRing.visible) {
@@ -608,6 +830,43 @@ function animate() {
       impactRing.material.opacity = (1 - phase) * 0.46;
     }
   }
+  animateFireParticles(wildfireEffect.flames, time, 'flame');
+  animateFireParticles(wildfireEffect.smoke, time, 'smoke');
+  animateFireParticles(wildfireEffect.embers, time, 'ember');
+  for (const cone of wildfireEffect.flameCones) {
+    const { phase, baseX, baseZ, baseY, baseHeight } = cone.userData;
+    const flicker = 0.82 + (Math.sin(time * 8 + phase) + 1) * 0.12;
+    cone.position.set(baseX, baseY * flicker, baseZ);
+    cone.scale.y = flicker;
+    cone.rotation.y = Math.sin(time * 2 + phase) * 0.12;
+    cone.material.opacity = 0.68 + (Math.sin(time * 6 + phase) + 1) * 0.08;
+  }
+  wildfireEffect.groundGlow.material.opacity = 0.08 + (Math.sin(time * 3.4) + 1) * 0.04;
+  wildfireEffect.burnRing.scale.setScalar(0.92 + (Math.sin(time * 1.8) + 1) * 0.08);
   controls.update();
   renderer.render(scene, camera);
+}
+
+function animateFireParticles(particles, time, type) {
+  for (const sprite of particles) {
+    const data = sprite.userData;
+    const progress = (time * data.speed + data.phase) % 1;
+    const drift = Math.sin(time * (type === 'smoke' ? 0.8 : 2.8) + data.phase * 9);
+    sprite.position.set(
+      data.baseX + (type === 'smoke' ? progress * 0.18 : 0) + drift * (type === 'smoke' ? 0.025 : 0.008),
+      (type === 'flame' ? 0.018 : type === 'smoke' ? 0.26 : 0.035) + progress * data.rise,
+      data.baseZ + Math.cos(time + data.phase * 7) * (type === 'smoke' ? 0.018 : 0.006)
+    );
+    const width = type === 'smoke'
+      ? data.width * (0.55 + progress * 1.6)
+      : data.width * (1 - progress * (type === 'flame' ? 0.45 : 0.2));
+    const height = type === 'smoke'
+      ? data.height * (0.6 + progress * 1.7)
+      : data.height * (1 - progress * (type === 'flame' ? 0.72 : 0.25));
+    sprite.scale.set(width, height, 1);
+    sprite.material.opacity = type === 'smoke'
+      ? 0.54 * Math.sin(Math.PI * progress)
+      : (type === 'flame' ? 0.8 : 0.95) * (1 - progress) * (0.72 + Math.sin(time * 8 + data.phase * 10) * 0.18);
+    sprite.material.rotation = Math.sin(time * 2 + data.phase * 11) * (type === 'smoke' ? 0.12 : 0.24);
+  }
 }
