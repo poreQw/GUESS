@@ -28,4 +28,4 @@ npm run build
 npm run preview
 ```
 
-推送到 `main` 分支后，GitHub Actions 会自动构建 Vite 产物并更新 GitHub Pages 根目录。
+推送到 `main` 分支后，GitHub Actions 会自动构建 Vite 产物并更新 GitHub Pages 根目录，包括首页和 `solar.html` 太阳系页面。
