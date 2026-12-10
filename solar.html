@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07090d" />
+    <meta name="description" content="태양계의 행성과 위성을 3D로 탐험합니다." />
+    <title>솔라 아틀라스 · 태양계 탐험</title>
+    <script type="module" crossorigin src="/GUESS/assets/solar-dl0ywciz.js"></script>
+    <link rel="modulepreload" crossorigin href="/GUESS/assets/OrbitControls-DrCMRpTN.js">
+    <link rel="stylesheet" crossorigin href="/GUESS/assets/solar-CGHI1F3v.css">
+  </head>
+  <body>
+    <div class="solar-shell">
+      <header class="solar-topbar">
+        <a class="solar-brand" href="/GUESS/" aria-label="지구 뉴스 화면으로 이동">
+          <span class="solar-brand-mark" aria-hidden="true">☉</span>
+          <span>솔라 아틀라스<small>천체 관측소</small></span>
+        </a>
+        <div class="solar-actions">
+          <a class="earth-link" href="/GUESS/">지구 뉴스</a>
+          <button class="reset-solar" id="reset-solar" type="button" aria-label="전체 관점으로 재설정" title="전체 관점으로 재설정">⌖</button>
+        </div>
+      </header>
+
+      <main class="solar-dashboard">
+        <section class="solar-stage-section" aria-label="태양계 3D 탐험">
+          <div class="solar-heading">
+            <div>
+              <p class="solar-eyebrow">태양계의 세계</p>
+              <h1>태양계 탐험</h1>
+            </div>
+            <div class="solar-heading-actions">
+              <button class="cosmic-view-button" id="cosmic-view-button" type="button">은하 위치 보기</button>
+              <div class="selected-readout" id="selected-readout">태양 선택됨</div>
+            </div>
+          </div>
+          <div class="solar-stage" id="solar-stage">
+            <div class="solar-vignette"></div>
+            <div class="scale-note">공전 거리 · 직경은 시각적 비교를 위해 축소 표시</div>
+            <div class="solar-controls-hint" id="solar-controls-hint">드래그: 회전 · 휠: 확대 · 행성 클릭: 교과서 해설</div>
+            <div class="galaxy-controls" id="galaxy-controls" role="group" aria-label="3D 은하 조작">
+              <button type="button" id="galaxy-zoom-in" aria-label="은하 확대" title="은하 확대">+</button>
+              <button type="button" id="galaxy-zoom-out" aria-label="은하 축소" title="은하 축소">−</button>
+              <button type="button" id="galaxy-spin-toggle" aria-pressed="false">회전 멈춤</button>
+              <button type="button" id="galaxy-reset-view">시점 초기화</button>
+            </div>
+            <div class="travel-status" id="travel-status" aria-live="polite">
+              <span class="travel-status-dot"></span>
+              <span><strong id="travel-status-title">태양계 항법 대기 중</strong><small id="travel-status-caption">목록에서 천체를 선택하거나 방문하기</small></span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="celestial-panel" aria-label="천체 목록과 상세 정보">
+          <div class="celestial-panel-top">
+            <div>
+              <p class="solar-eyebrow">천체 목록</p>
+              <h2>천체 목록</h2>
+            </div>
+            <strong id="body-count">11</strong>
+          </div>
+          <nav class="body-list" id="body-list" aria-label="태양계 천체"></nav>
+          <section class="body-detail" id="body-detail" aria-live="polite"></section>
+        </aside>
+      </main>
+
+      <footer class="solar-footer">
+        <span>솔라 아틀라스 / 001</span>
+        <span>인터랙티브 3D 모형</span>
+      </footer>
+    </div>
+  </body>
+</html>
