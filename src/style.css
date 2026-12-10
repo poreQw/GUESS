@@ -93,6 +93,28 @@ button { font: inherit; }
 .edition-divider { margin: 0 8px; color: #435666; }
 .topbar-right { display: flex; align-items: center; gap: 12px; }
 .today { color: #8c9dad; font-size: 11px; }
+.language-picker { display: inline-flex; align-items: center; }
+.language-picker select {
+  max-width: 100px;
+  padding: 6px 22px 6px 8px;
+  border: 1px solid rgba(146, 174, 195, 0.18);
+  border-radius: 4px;
+  background: #101f2c;
+  color: #a9bfce;
+  cursor: pointer;
+  font-size: 10px;
+}
+.language-picker select:focus-visible { outline: 1px solid var(--cyan); outline-offset: 2px; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
 .solar-link {
   padding: 7px 10px;
   border: 1px solid rgba(102, 200, 239, 0.22);
@@ -270,6 +292,11 @@ h2 { margin-bottom: 0; color: #e7f0f6; font-size: 19px; font-weight: 500; letter
 @media (max-width: 480px) {
   .app-shell { padding: 0 13px; }
   .today { display: none; }
+  .brand { gap: 6px; font-size: 12px; }
+  .topbar-right { gap: 6px; }
+  .language-picker select { max-width: 82px; padding: 6px 17px 6px 5px; font-size: 9px; }
+  .solar-link { padding: 6px; font-size: 8px; }
+  .icon-button { width: 28px; height: 28px; flex: 0 0 28px; }
   .dashboard { padding-top: 20px; }
   .globe-heading { padding-right: 4px; padding-left: 4px; }
   .globe-stage { min-height: 330px; }

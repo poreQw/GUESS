@@ -4,9 +4,13 @@ import { geoCentroid, geoEquirectangular, geoGraticule, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldTopology from 'world-atlas/countries-110m.json';
 import { fetchGlobalNews, fetchLiveEvents, normalizeCountryName } from './news.js';
+import { defaultLanguage, supportedLanguages, translate } from './i18n.js';
 import './style.css';
 
 const categoryPalette = ['#61c9f3', '#82d6a0', '#f3bd72', '#c4a5ff', '#f28f8f', '#72d4c3'];
+const languageStorageKey = 'guess-language';
+const localeCodes = { ko: 'ko-KR', zh: 'zh-CN', en: 'en-US' };
+let currentLanguage = getPreferredLanguage();
 const countryCentroids = makeCountryCentroids();
 
 const stage = document.querySelector('#globe-stage');
@@ -28,6 +32,7 @@ const mapLegendLabel = document.querySelector('#map-legend-label');
 const impactTitle = document.querySelector('#impact-title');
 const impactCaption = document.querySelector('#impact-caption');
 const overviewToggle = document.querySelector('#overview-toggle');
+const languageSelect = document.querySelector('#language-select');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(stage.clientWidth, stage.clientHeight);
@@ -73,6 +78,7 @@ let currentFilter = '全部';
 let overviewMode = false;
 let newsFailed = false;
 let newsFromCache = false;
+let feedsLoaded = false;
 let eventFailedSources = [];
 let eventsUnavailable = false;
 let pointerStart = null;
@@ -119,10 +125,40 @@ globeGroup.add(atmosphere);
 globeGroup.add(makeGrid());
 scene.add(makeStars());
 
+applyTranslations();
 renderFilters();
 renderNewsList();
-setToday();
 loadFeeds();
+
+languageSelect.addEventListener('change', () => {
+  currentLanguage = supportedLanguages.includes(languageSelect.value)
+    ? languageSelect.value
+    : defaultLanguage;
+  try {
+    localStorage.setItem(languageStorageKey, currentLanguage);
+  } catch (error) {
+    console.warn('Unable to save the selected language:', error);
+  }
+  applyTranslations();
+  updateOverviewLabels();
+  if (feedsLoaded) {
+    const previousFilter = currentFilter;
+    const previousSelection = selectedId;
+    setContentMode(activeContent);
+    currentFilter = previousFilter;
+    renderFilters();
+    filters.querySelectorAll('.filter-chip').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.filter === currentFilter);
+    });
+    const visibleStories = stories.filter(matchesCurrentFilter);
+    const selectedStory = visibleStories.find((story) => story.id === previousSelection) || visibleStories[0];
+    if (selectedStory) selectStory(selectedStory.id, false, false);
+  } else {
+    feedStatus.textContent = t('statusConnecting');
+    renderFilters();
+    renderNewsList();
+  }
+});
 
 filters.addEventListener('click', (event) => {
   const button = event.target.closest('[data-filter]');
@@ -186,6 +222,38 @@ renderer.domElement.addEventListener('pointerup', (event) => {
 window.addEventListener('resize', resize);
 animate();
 
+function t(key) {
+  return translate(currentLanguage, key);
+}
+
+function getPreferredLanguage() {
+  try {
+    const savedLanguage = localStorage.getItem(languageStorageKey);
+    return supportedLanguages.includes(savedLanguage) ? savedLanguage : defaultLanguage;
+  } catch (error) {
+    console.warn('Unable to read the saved language:', error);
+    return defaultLanguage;
+  }
+}
+
+function applyTranslations() {
+  const locale = localeCodes[currentLanguage];
+  document.documentElement.lang = locale;
+  document.title = t('document.title');
+  document.querySelector('meta[name="description"]').content = t('document.description');
+  languageSelect.value = currentLanguage;
+  document.querySelectorAll('[data-i18n]').forEach((element) => {
+    element.textContent = t(element.dataset.i18n);
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach((element) => {
+    element.setAttribute('aria-label', t(element.dataset.i18nAria));
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((element) => {
+    element.title = t(element.dataset.i18nTitle);
+  });
+  setToday();
+}
+
 async function loadFeeds() {
   const [newsResult, eventResult] = await Promise.allSettled([
     fetchGlobalNews(countryCentroids),
@@ -209,6 +277,7 @@ async function loadFeeds() {
     console.error('Unable to load live global events:', eventResult.reason);
   }
 
+  feedsLoaded = true;
   newsCount.textContent = String(newsStories.length);
   eventsCount.textContent = String(eventStories.length);
   newsTab.disabled = newsStories.length === 0;
@@ -225,11 +294,11 @@ async function loadFeeds() {
   if (newsStories.length || eventStories.length) {
     setContentMode(newsStories.length ? 'news' : 'events');
   } else {
-    feedStatus.textContent = '数据暂不可用';
+    feedStatus.textContent = t('statusUnavailable');
     feedStatus.classList.add('error');
     liveDot.classList.add('error');
-    newsList.innerHTML = '<p class="feed-error">暂时无法连接全球新闻或自然事件数据源。请检查网络后重新加载。</p>';
-    detailContent.innerHTML = '<p class="detail-summary">没有展示虚构内容；数据源恢复后重新加载页面即可再次尝试。</p>';
+    newsList.innerHTML = `<p class="feed-error">${escapeHtml(t('errorNewsAndEvents'))}</p>`;
+    detailContent.innerHTML = `<p class="detail-summary">${escapeHtml(t('noFiction'))}</p>`;
     storyCount.textContent = '00';
   }
   loading.remove();
@@ -241,11 +310,11 @@ function setContentMode(mode) {
   currentFilter = '全部';
   selectedId = null;
   wildfireEffect.group.visible = false;
-  panelTitle.textContent = mode === 'news' ? '全球新闻' : '全球自然事件';
-  globeHintLabel.textContent = mode === 'news' ? '报道来源国' : '自然事件位置';
+  panelTitle.textContent = mode === 'news' ? t('news') : t('events');
+  globeHintLabel.textContent = mode === 'news' ? t('hintNews') : t('hintEvents');
   mapLegendLabel.textContent = mode === 'news'
-    ? '媒体来源国 · 3D 报道分布示意'
-    : '自然事件位置 · 坐标精度依来源而异';
+    ? t('legendNews')
+    : t('legendEvents');
   newsTab.classList.toggle('active', mode === 'news');
   newsTab.setAttribute('aria-selected', String(mode === 'news'));
   eventsTab.classList.toggle('active', mode === 'events');
@@ -257,20 +326,20 @@ function setContentMode(mode) {
   const sourceErrors = newsFailed || eventsUnavailable || eventFailedSources.length > 0;
   const currentUnavailable = stories.length === 0;
   feedStatus.textContent = currentUnavailable
-    ? '此数据源暂不可用'
+    ? t('statusSourceUnavailable')
     : sourceErrors
-      ? '部分数据源不可用'
+      ? t('statusPartial')
       : mode === 'news'
-        ? newsFromCache ? 'GDELT · 缓存新闻' : 'GDELT · 全球新闻'
-        : 'NASA EONET + USGS · 自然事件';
+        ? newsFromCache ? t('statusCached') : t('statusGlobalNews')
+        : t('statusEvents');
   feedStatus.classList.toggle('error', currentUnavailable || sourceErrors);
   liveDot.classList.toggle('error', currentUnavailable || sourceErrors);
   if (stories.length) selectStory(stories[0].id, false, false);
   else {
     newsList.innerHTML = mode === 'news'
-      ? '<p class="feed-error">无法加载全球新闻。请检查网络后重新加载。</p>'
-      : '<p class="feed-error">无法加载全球自然事件。请检查网络后重新加载。</p>';
-    detailContent.innerHTML = '<p class="detail-summary">当前没有展示虚构内容；连接恢复后重新加载页面即可再次尝试。</p>';
+      ? `<p class="feed-error">${escapeHtml(t('errorNews'))}</p>`
+      : `<p class="feed-error">${escapeHtml(t('errorEvents'))}</p>`;
+    detailContent.innerHTML = `<p class="detail-summary">${escapeHtml(t('detailNoFiction'))}</p>`;
     storyCount.textContent = '00';
   }
 }
@@ -280,7 +349,7 @@ function renderFilters() {
     ? [...new Set(stories.map((story) => story.sourceCountry))]
     : [...new Set(stories.map((story) => story.category))];
   filters.innerHTML = ['全部', ...filtersForContent].map((filter, index) => `
-    <button class="filter-chip ${index === 0 ? 'active' : ''}" type="button" data-filter="${escapeHtml(filter)}">${escapeHtml(filter)}</button>
+    <button class="filter-chip ${index === 0 ? 'active' : ''}" type="button" data-filter="${escapeHtml(filter)}">${escapeHtml(filter === '全部' ? t('all') : localizedCategory(filter))}</button>
   `).join('');
 }
 
@@ -317,6 +386,50 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function localizedCategory(category) {
+  const result = t(`category.${category}`);
+  return result.startsWith('category.') ? category : result;
+}
+
+function localizedLocationAccuracy(story) {
+  if (story.category === '全球新闻') return t('locationNews');
+  if (story.locationAccuracy === 'USGS 震中坐标') return t('locationUs');
+  if (story.locationAccuracy === '报告坐标') return t('locationReported');
+  if (story.locationAccuracy === '范围中心估算') return t('locationArea');
+  return story.locationAccuracy;
+}
+
+function localizedLocationLabel(story) {
+  return activeContent === 'news'
+    ? `${story.sourceCountry} · ${t('mediaCountry')}`
+    : story.locationLabel;
+}
+
+function localizedSummary(story) {
+  if (activeContent === 'news') {
+    return t('newsSummary').replace('{country}', story.sourceCountry);
+  }
+  if (story.sourceName === 'USGS') {
+    const match = /^震级 ([\d.]+)(?: · 深度 ([\d.]+) km)?$/.exec(story.summary);
+    if (match) {
+      const magnitude = currentLanguage === 'ko'
+        ? `규모 ${match[1]}`
+        : currentLanguage === 'en'
+          ? `Magnitude ${match[1]}`
+          : `震级 ${match[1]}`;
+      const depth = match[2]
+        ? currentLanguage === 'ko'
+          ? ` · 깊이 ${match[2]} km`
+          : currentLanguage === 'en'
+            ? ` · Depth ${match[2]} km`
+            : ` · 深度 ${match[2]} km`
+        : '';
+      return `${magnitude}${depth}`;
+    }
+  }
+  return story.summary;
+}
+
 function safeHttpUrl(value) {
   try {
     const url = new URL(value);
@@ -328,8 +441,8 @@ function safeHttpUrl(value) {
 
 function formatEventDate(value) {
   const date = new Date(value);
-  if (!value || Number.isNaN(date.getTime())) return '时间未提供';
-  const formatted = new Intl.DateTimeFormat('zh-CN', {
+  if (!value || Number.isNaN(date.getTime())) return t('dateUnavailable');
+  const formatted = new Intl.DateTimeFormat(localeCodes[currentLanguage], {
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
@@ -492,8 +605,8 @@ function renderNewsList() {
   const filteredStories = stories.filter(matchesCurrentFilter);
   if (!filteredStories.length) {
     newsList.innerHTML = stories.length
-      ? '<p class="feed-error">当前筛选条件下没有内容。</p>'
-      : '<p class="feed-error">正在等待实时数据。</p>';
+      ? `<p class="feed-error">${escapeHtml(t('emptyFilter'))}</p>`
+      : `<p class="feed-error">${escapeHtml(t('waitingData'))}</p>`;
     storyCount.textContent = '00';
     return;
   }
@@ -502,7 +615,7 @@ function renderNewsList() {
     <button class="news-item ${story.id === selectedId ? 'selected' : ''}" type="button" data-story-id="${escapeHtml(story.id)}">
       <span class="news-number">${String(index + 1).padStart(2, '0')}</span>
       <span class="news-item-content">
-        <span class="news-meta"><span class="category-dot" style="--category-color:${categoryColor(story.sourceCountry || story.category)}"></span>${escapeHtml(activeContent === 'news' ? `${story.sourceCountry} · 媒体来源国` : `${story.category} · ${story.locationLabel}`)}</span>
+        <span class="news-meta"><span class="category-dot" style="--category-color:${categoryColor(story.sourceCountry || story.category)}"></span>${escapeHtml(activeContent === 'news' ? `${story.sourceCountry} · ${t('mediaCountry')}` : `${localizedCategory(story.category)} · ${story.locationLabel}`)}</span>
         <span class="news-title">${escapeHtml(story.title)}</span>
         <span class="news-time">${escapeHtml(formatEventDate(story.date))}</span>
       </span>
@@ -528,22 +641,27 @@ function selectStory(id, stopRotation = true, focus = true) {
   renderNewsList();
   const isNews = activeContent === 'news';
   const color = categoryColor(story.sourceCountry || story.category);
-  impactTitle.textContent = isNews ? `${story.sourceCountry} · 报道来源` : story.category;
+  const categoryLabel = localizedCategory(story.category);
+  const locationLabel = localizedLocationLabel(story);
+  const locationAccuracy = localizedLocationAccuracy(story);
+  impactTitle.textContent = isNews
+    ? `${story.sourceCountry} · ${t('sourceMedia')}`
+    : categoryLabel;
   impactCaption.textContent = isNews
-    ? '媒体来源国中心位置估算 · 非事件发生地'
+    ? t('newsAccuracy')
     : story.category === '野火'
-      ? '野火 3D 火焰与烟柱动画 · 视觉示意'
-    : `${story.locationLabel} · ${story.locationAccuracy}`;
+      ? t('wildfireVisual')
+      : `${locationLabel} · ${locationAccuracy}`;
   const sourceUrl = safeHttpUrl(story.sourceUrl);
   const sourceLink = sourceUrl
     ? `<a href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(story.sourceName)}</a>`
     : escapeHtml(story.sourceName);
   detailContent.innerHTML = `
-    <div class="detail-meta"><span class="detail-category" style="--category-color:${color}">${escapeHtml(story.category)}</span><span>${escapeHtml(story.locationLabel)}</span><span>${escapeHtml(formatEventDate(story.date))}</span></div>
+    <div class="detail-meta"><span class="detail-category" style="--category-color:${color}">${escapeHtml(categoryLabel)}</span><span>${escapeHtml(locationLabel)}</span><span>${escapeHtml(formatEventDate(story.date))}</span></div>
     <h3>${escapeHtml(story.title)}</h3>
-    <p class="detail-summary">${escapeHtml(story.summary)}</p>
-    <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? '新闻地图位置' : story.category === '野火' ? '3D 野火效果' : '3D 影响效果'}</strong><small>${isNews ? '标记表示发布媒体所在国，不表示新闻事件发生地点。' : story.category === '野火' ? '火焰、烟柱与余烬为动画示意，不代表真实火场范围或强度。' : '位置标记与扩散脉冲为视觉示意，不代表实际影响范围。'}</small></span></div>
-    <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `GDELT 全球新闻 · ${escapeHtml(story.locationAccuracy)}` : `${story.sourceName === 'USGS' ? 'USGS 全球地震目录' : 'NASA EONET 活跃事件'} · ${escapeHtml(story.locationAccuracy)}`}</small></span></div>
+    <p class="detail-summary">${escapeHtml(localizedSummary(story))}</p>
+    <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? t('newsMapLocation') : story.category === '野火' ? t('wildfireEffect') : t('impactEffect')}</strong><small>${isNews ? t('newsMapNote') : story.category === '野火' ? t('wildfireNote') : t('impactNote')}</small></span></div>
+    <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `${t('newsProvider')} · ${escapeHtml(locationAccuracy)}` : `${story.sourceName === 'USGS' ? t('usgsProvider') : t('nasaProvider')} · ${escapeHtml(locationAccuracy)}`}</small></span></div>
   `;
 }
 
@@ -770,9 +888,7 @@ function showImpact(story) {
 }
 
 function updateOverviewMode() {
-  overviewToggle.setAttribute('aria-pressed', String(overviewMode));
-  overviewToggle.textContent = overviewMode ? '退出全域透视' : '全域透视';
-  overviewToggle.classList.toggle('active', overviewMode);
+  updateOverviewLabels();
   globeMaterial.transparent = overviewMode;
   globeMaterial.opacity = overviewMode ? 0.28 : 1;
   globeMaterial.depthWrite = !overviewMode;
@@ -783,16 +899,22 @@ function updateOverviewMode() {
   for (const marker of markerMeshes) {
     marker.userData.impactRing.visible = overviewMode && marker.visible;
   }
-  impactCaption.textContent = overviewMode
-    ? `透视模式 · 显示地球两侧的${activeContent === 'news' ? '媒体来源国报道' : '活跃自然事件'}`
-    : activeContent === 'news'
-      ? '报道来源国分布 · 视觉示意'
-      : '3D 影响脉冲 · 动画示意';
   controls.update();
 }
 
+function updateOverviewLabels() {
+  overviewToggle.setAttribute('aria-pressed', String(overviewMode));
+  overviewToggle.textContent = overviewMode ? t('overviewExit') : t('overview');
+  overviewToggle.classList.toggle('active', overviewMode);
+  impactCaption.textContent = overviewMode
+    ? activeContent === 'news' ? t('overviewNews') : t('overviewEvents')
+    : activeContent === 'news'
+      ? t('newsDistribution')
+      : t('impactPulse');
+}
+
 function setToday() {
-  document.querySelector('#today').textContent = new Intl.DateTimeFormat('zh-CN', {
+  document.querySelector('#today').textContent = new Intl.DateTimeFormat(localeCodes[currentLanguage], {
     month: 'long',
     day: 'numeric',
     weekday: 'long'
