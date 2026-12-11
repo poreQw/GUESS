@@ -306,21 +306,8 @@ function makeOrbit(body) {
   } else {
     for (let i = 0; i <= 128; i += 1) {
       const eccentricAnomaly = (i / 128) * Math.PI * 2;
-      const orbitalRadius = 1 - elements.e * Math.cos(eccentricAnomaly);
-      const baseX = elements.a * (Math.cos(eccentricAnomaly) - elements.e);
-      const baseZ = elements.a * Math.sqrt(1 - elements.e * elements.e) * Math.sin(eccentricAnomaly);
-      const normalizedRadius = orbitalRadius;
       const visualScale = body.distance / elements.a;
-      const inclination = THREE.MathUtils.degToRad(elements.inclination);
-      const node = THREE.MathUtils.degToRad(elements.node);
-      const rotatedX = baseX * Math.cos(node) - baseZ * Math.cos(inclination) * Math.sin(node);
-      const rotatedZ = baseX * Math.sin(node) + baseZ * Math.cos(inclination) * Math.cos(node);
-      const rotatedY = baseZ * Math.sin(inclination);
-      points.push(new THREE.Vector3(
-        rotatedX * visualScale,
-        rotatedY * visualScale,
-        rotatedZ * visualScale
-      ));
+      points.push(transformOrbitalPoint(elements, eccentricAnomaly).multiplyScalar(visualScale));
     }
   }
   const line = new THREE.Line(
@@ -349,25 +336,23 @@ function getCurrentOrbitalPosition(id) {
     ) / (1 - elements.e * Math.cos(eccentricAnomaly));
   }
 
+  const visualScale = body.distance / elements.a;
+  return transformOrbitalPoint(elements, eccentricAnomaly).multiplyScalar(visualScale);
+}
+
+function transformOrbitalPoint(elements, eccentricAnomaly) {
   const baseX = elements.a * (Math.cos(eccentricAnomaly) - elements.e);
   const baseZ = elements.a * Math.sqrt(1 - elements.e * elements.e) * Math.sin(eccentricAnomaly);
   const inclination = THREE.MathUtils.degToRad(elements.inclination);
   const node = THREE.MathUtils.degToRad(elements.node);
   const perihelion = THREE.MathUtils.degToRad(elements.peri);
   const argument = perihelion - node;
-  const cosArgument = Math.cos(argument);
-  const sinArgument = Math.sin(argument);
-  const orbitalX = baseX * cosArgument - baseZ * sinArgument;
-  const orbitalZ = baseX * sinArgument + baseZ * cosArgument;
+  const orbitalX = baseX * Math.cos(argument) - baseZ * Math.sin(argument);
+  const orbitalZ = baseX * Math.sin(argument) + baseZ * Math.cos(argument);
   const rotatedX = orbitalX * Math.cos(node) - orbitalZ * Math.cos(inclination) * Math.sin(node);
   const rotatedZ = orbitalX * Math.sin(node) + orbitalZ * Math.cos(inclination) * Math.cos(node);
   const rotatedY = orbitalZ * Math.sin(inclination);
-  const visualScale = body.distance / elements.a;
-  return new THREE.Vector3(
-    rotatedX * visualScale,
-    rotatedY * visualScale,
-    rotatedZ * visualScale
-  );
+  return new THREE.Vector3(rotatedX, rotatedY, rotatedZ);
 }
 
 function makeOrbitChart(body) {
