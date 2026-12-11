@@ -4,6 +4,8 @@ const GDELT_DOC_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
 const GDELT_QUERY = '*';
 const NEWS_CACHE_KEY = 'guess-global-news-v1';
 const NEWS_CACHE_TTL = 10 * 60 * 1000;
+const GDELT_REQUEST_INTERVAL = 5 * 1000;
+let lastGdeltRequestAt = 0;
 
 const countryAliases = {
   unitedstates: 'unitedstatesofamerica',
@@ -35,16 +37,26 @@ export async function fetchGlobalNews(countryCentroids, options = {}) {
     if (stories.length) return { stories, fromCache: true };
   }
 
+  const refreshCache = readNewsCache();
   const url = new URL(GDELT_DOC_URL);
   url.searchParams.set('query', GDELT_QUERY);
   url.searchParams.set('mode', 'artlist');
-  url.searchParams.set('maxrecords', '250');
-  url.searchParams.set('timespan', '7d');
+  url.searchParams.set('maxrecords', '100');
+  url.searchParams.set('timespan', '1d');
   url.searchParams.set('sort', 'DateDesc');
 
   url.searchParams.set('format', 'jsonp');
   url.searchParams.set('callback', createGdeltCallbackName());
-  const payload = await fetchGdeltJsonp(url);
+  let payload;
+  try {
+    payload = await fetchGdeltJsonp(url);
+  } catch (error) {
+    if (Array.isArray(refreshCache)) {
+      const cachedStories = normalizeGlobalNews(refreshCache, countryCentroids);
+      if (cachedStories.length) return { stories: cachedStories, fromCache: true };
+    }
+    throw error;
+  }
   if (!Array.isArray(payload.articles)) {
     throw new Error('response did not contain an articles list');
   }
@@ -62,6 +74,15 @@ function createGdeltCallbackName() {
 }
 
 function fetchGdeltJsonp(url) {
+  const waitTime = Math.max(0, GDELT_REQUEST_INTERVAL - (Date.now() - lastGdeltRequestAt));
+  if (waitTime) {
+    return waitFor(waitTime).then(() => fetchGdeltJsonp(url));
+  }
+  lastGdeltRequestAt = Date.now();
+  return fetchGdeltJsonpOnce(url, 1);
+}
+
+function fetchGdeltJsonpOnce(url, attempt) {
   return new Promise((resolve, reject) => {
     const callbackName = url.searchParams.get('callback');
     const script = document.createElement('script');
@@ -89,16 +110,32 @@ function fetchGdeltJsonp(url) {
       if (completed) return;
       completed = true;
       cleanup();
-      reject(new Error('GDELT DOC API JSONP request failed'));
+      if (attempt < 2) {
+        waitFor(GDELT_REQUEST_INTERVAL).then(() => {
+          fetchGdeltJsonpOnce(new URL(url), attempt + 1).then(resolve, reject);
+        });
+      } else {
+        reject(new Error('GDELT DOC API JSONP request failed'));
+      }
     };
     script.onload = () => {
       if (completed) return;
       completed = true;
       cleanup();
-      reject(new Error('GDELT DOC API response did not invoke its JSONP callback'));
+      if (attempt < 2) {
+        waitFor(GDELT_REQUEST_INTERVAL).then(() => {
+          fetchGdeltJsonpOnce(new URL(url), attempt + 1).then(resolve, reject);
+        });
+      } else {
+        reject(new Error('GDELT DOC API response did not invoke its JSONP callback'));
+      }
     };
     document.head.append(script);
   });
+}
+
+function waitFor(milliseconds) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
 export function normalizeGlobalNews(articles, countryCentroids) {
