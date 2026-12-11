@@ -202,13 +202,15 @@ overviewToggle.addEventListener('click', () => {
   updateOverviewMode();
 });
 
-refreshNewsButton.addEventListener('click', () => {
-  refreshNewsButton.disabled = true;
-  feedStatus.textContent = t('statusConnecting');
-  loadFeeds({ forceRefresh: true }).finally(() => {
-    refreshNewsButton.disabled = false;
+if (refreshNewsButton) {
+  refreshNewsButton.addEventListener('click', () => {
+    refreshNewsButton.disabled = true;
+    feedStatus.textContent = t('statusConnecting');
+    loadFeeds({ forceRefresh: true }).finally(() => {
+      refreshNewsButton.disabled = false;
+    });
   });
-});
+}
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
   pointerStart = { x: event.clientX, y: event.clientY };

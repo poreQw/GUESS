@@ -1,7 +1,7 @@
 const EONET_EVENTS_URL = 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=50';
 const USGS_EARTHQUAKES_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
 const GDELT_DOC_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
-const GDELT_QUERY = '*';
+const GDELT_QUERY = '(election OR politics OR government OR conflict OR economy OR business OR technology OR science OR health OR climate OR sports OR culture OR education OR migration)';
 const NEWS_CACHE_KEY = 'guess-global-news-v1';
 const NEWS_CACHE_TTL = 10 * 60 * 1000;
 const GDELT_REQUEST_INTERVAL = 5 * 1000;
@@ -37,7 +37,7 @@ export async function fetchGlobalNews(countryCentroids, options = {}) {
     if (stories.length) return { stories, fromCache: true };
   }
 
-  const refreshCache = readNewsCache();
+  const refreshCache = readAnyNewsCache();
   const url = new URL(GDELT_DOC_URL);
   url.searchParams.set('query', GDELT_QUERY);
   url.searchParams.set('mode', 'artlist');
@@ -333,6 +333,16 @@ function readNewsCache() {
       : null;
   } catch (error) {
     console.warn('Unable to read cached global news:', error);
+    return null;
+  }
+}
+
+function readAnyNewsCache() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(NEWS_CACHE_KEY) || 'null');
+    return Array.isArray(cached?.articles) ? cached.articles : null;
+  } catch (error) {
+    console.warn('Unable to read stale global news:', error);
     return null;
   }
 }

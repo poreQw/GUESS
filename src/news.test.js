@@ -24,7 +24,7 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
         assert.equal(requestUrl.searchParams.get('format'), 'jsonp');
         assert.equal(requestUrl.searchParams.get('maxrecords'), '100');
         assert.equal(requestUrl.searchParams.get('timespan'), '1d');
-        assert.equal(requestUrl.searchParams.get('query'), '*');
+        assert.match(requestUrl.searchParams.get('query'), /election|politics|economy/);
         const callbackName = requestUrl.searchParams.get('callback');
         queueMicrotask(() => globalThis.window[callbackName]({
           articles: [{
