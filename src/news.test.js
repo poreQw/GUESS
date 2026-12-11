@@ -22,6 +22,9 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
       append(script) {
         const requestUrl = new URL(script.src);
         assert.equal(requestUrl.searchParams.get('format'), 'jsonp');
+        assert.equal(requestUrl.searchParams.get('maxrecords'), '250');
+        assert.equal(requestUrl.searchParams.get('timespan'), '7d');
+        assert.equal(requestUrl.searchParams.get('query'), '*');
         const callbackName = requestUrl.searchParams.get('callback');
         queueMicrotask(() => globalThis.window[callbackName]({
           articles: [{
@@ -54,7 +57,7 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
   assert.equal(cachedResult.stories[0].lat, 36);
 });
 
-test('maps global news to reporting-country centroids and caps per-country results', () => {
+test('maps global news to reporting-country centroids without dropping valid country results', () => {
   const articles = Array.from({ length: 6 }, (_, index) => ({
     title: `US headline ${index}`,
     url: `https://example.com/us-${index}`,
@@ -78,11 +81,11 @@ test('maps global news to reporting-country centroids and caps per-country resul
 
   const stories = normalizeGlobalNews(articles, countryCentroids);
 
-  assert.equal(stories.length, 6);
-  assert.equal(stories.filter((story) => story.sourceCountry === 'United States').length, 5);
+  assert.equal(stories.length, 7);
+  assert.equal(stories.filter((story) => story.sourceCountry === 'United States').length, 6);
   assert.equal(stories[0].lon, -98);
   assert.equal(stories[0].lat, 39);
-  assert.equal(stories[5].sourceCountry, 'Russia');
+  assert.equal(stories[6].sourceCountry, 'Russia');
   assert.match(stories[0].summary, /不是事件发生地/);
   assert.equal(stories[0].locationAccuracy, '国家中心位置估算，不代表事件发生地');
 });

@@ -1,10 +1,9 @@
 const EONET_EVENTS_URL = 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=50';
 const USGS_EARTHQUAKES_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
 const GDELT_DOC_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
-const GDELT_QUERY = '(election OR politics OR government OR conflict OR economy OR business OR technology OR science OR health OR climate OR sports OR culture OR education OR migration)';
+const GDELT_QUERY = '*';
 const NEWS_CACHE_KEY = 'guess-global-news-v1';
-const NEWS_CACHE_TTL = 5 * 60 * 1000;
-const MAX_NEWS_PER_COUNTRY = 5;
+const NEWS_CACHE_TTL = 10 * 60 * 1000;
 
 const countryAliases = {
   unitedstates: 'unitedstatesofamerica',
@@ -29,8 +28,8 @@ const countryAliases = {
   turkiye: 'turkey'
 };
 
-export async function fetchGlobalNews(countryCentroids) {
-  const cachedArticles = readNewsCache();
+export async function fetchGlobalNews(countryCentroids, options = {}) {
+  const cachedArticles = options.forceRefresh ? null : readNewsCache();
   if (cachedArticles) {
     const stories = normalizeGlobalNews(cachedArticles, countryCentroids);
     if (stories.length) return { stories, fromCache: true };
@@ -39,8 +38,8 @@ export async function fetchGlobalNews(countryCentroids) {
   const url = new URL(GDELT_DOC_URL);
   url.searchParams.set('query', GDELT_QUERY);
   url.searchParams.set('mode', 'artlist');
-  url.searchParams.set('maxrecords', '100');
-  url.searchParams.set('timespan', '1d');
+  url.searchParams.set('maxrecords', '250');
+  url.searchParams.set('timespan', '7d');
   url.searchParams.set('sort', 'DateDesc');
 
   url.searchParams.set('format', 'jsonp');
@@ -103,7 +102,6 @@ function fetchGdeltJsonp(url) {
 }
 
 export function normalizeGlobalNews(articles, countryCentroids) {
-  const countryCounts = new Map();
   const seenUrls = new Set();
   return articles.flatMap((article, index) => {
     if (
@@ -120,11 +118,7 @@ export function normalizeGlobalNews(articles, countryCentroids) {
     const url = normalizeArticleUrl(article.url);
     if (!position || !date || !url || seenUrls.has(url)) return [];
 
-    const countryCount = countryCounts.get(countryKey) || 0;
-    if (countryCount >= MAX_NEWS_PER_COUNTRY) return [];
-
     seenUrls.add(url);
-    countryCounts.set(countryKey, countryCount + 1);
     return [{
       id: `gdelt-${index}`,
       title: article.title,

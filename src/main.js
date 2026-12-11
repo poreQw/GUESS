@@ -33,6 +33,7 @@ const impactTitle = document.querySelector('#impact-title');
 const impactCaption = document.querySelector('#impact-caption');
 const overviewToggle = document.querySelector('#overview-toggle');
 const languageSelect = document.querySelector('#language-select');
+const refreshNewsButton = document.querySelector('#refresh-news');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(stage.clientWidth, stage.clientHeight);
@@ -201,6 +202,14 @@ overviewToggle.addEventListener('click', () => {
   updateOverviewMode();
 });
 
+refreshNewsButton.addEventListener('click', () => {
+  refreshNewsButton.disabled = true;
+  feedStatus.textContent = t('statusConnecting');
+  loadFeeds({ forceRefresh: true }).finally(() => {
+    refreshNewsButton.disabled = false;
+  });
+});
+
 renderer.domElement.addEventListener('pointerdown', (event) => {
   pointerStart = { x: event.clientX, y: event.clientY };
 });
@@ -254,9 +263,9 @@ function applyTranslations() {
   setToday();
 }
 
-async function loadFeeds() {
+async function loadFeeds(options = {}) {
   const [newsResult, eventResult] = await Promise.allSettled([
-    fetchGlobalNews(countryCentroids),
+    fetchGlobalNews(countryCentroids, options),
     fetchLiveEvents()
   ]);
   if (newsResult.status === 'fulfilled') {
@@ -282,6 +291,10 @@ async function loadFeeds() {
   eventsCount.textContent = String(eventStories.length);
   newsTab.disabled = newsStories.length === 0;
   eventsTab.disabled = eventStories.length === 0;
+
+  for (const marker of markerMeshes) globeGroup.remove(marker);
+  markerMeshes = [];
+  markerById.clear();
 
   for (const story of [...newsStories, ...eventStories]) {
     const marker = createMarker(story);
