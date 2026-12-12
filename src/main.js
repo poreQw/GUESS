@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { geoCentroid, geoEquirectangular, geoGraticule, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import worldTopology from 'world-atlas/countries-110m.json';
-import { fetchGlobalNews, fetchLiveEvents, normalizeCountryName } from './news.js';
+import { fetchGlobalNews, fetchLiveEvents, getEventImpactScale, normalizeCountryName } from './news.js';
 import { defaultLanguage, supportedLanguages, translate } from './i18n.js';
 import './style.css';
 
@@ -16,6 +16,8 @@ const countryCentroids = makeCountryCentroids();
 const stage = document.querySelector('#globe-stage');
 const newsList = document.querySelector('#news-list');
 const detailContent = document.querySelector('#detail-content');
+const detailCard = document.querySelector('#detail-card');
+const impactStatus = document.querySelector('.impact-status');
 const loading = document.querySelector('#loading');
 const storyCount = document.querySelector('#story-count');
 const feedStatus = document.querySelector('#feed-status');
@@ -34,6 +36,7 @@ const impactCaption = document.querySelector('#impact-caption');
 const overviewToggle = document.querySelector('#overview-toggle');
 const languageSelect = document.querySelector('#language-select');
 const refreshNewsButton = document.querySelector('#refresh-news');
+const liveNewsLink = document.querySelector('#live-news-link');
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(stage.clientWidth, stage.clientHeight);
@@ -48,12 +51,18 @@ camera.position.set(2.45, 1.35, 2.65);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.045;
+controls.dampingFactor = 0.1;
+controls.rotateSpeed = 0.55;
+controls.zoomSpeed = 0.7;
 controls.enablePan = false;
 controls.minDistance = 1.65;
 controls.maxDistance = 5.2;
 controls.autoRotate = true;
-controls.autoRotateSpeed = 0.22;
+controls.autoRotateSpeed = 0.16;
+controls.minPolarAngle = 0.05;
+controls.maxPolarAngle = Math.PI - 0.05;
+controls.touches.ONE = THREE.TOUCH.ROTATE;
+controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
 
 scene.add(new THREE.AmbientLight(0x9eb9d6, 1.15));
 const keyLight = new THREE.DirectionalLight(0xffffff, 3.2);
@@ -83,6 +92,7 @@ let feedsLoaded = false;
 let eventFailedSources = [];
 let eventsUnavailable = false;
 let pointerStart = null;
+let isControllingGlobe = false;
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
@@ -216,19 +226,93 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
   pointerStart = { x: event.clientX, y: event.clientY };
 });
 
+controls.addEventListener('start', () => {
+  isControllingGlobe = true;
+  controls.autoRotate = false;
+  targetGlobeQuaternion.identity();
+});
+
+controls.addEventListener('end', () => {
+  isControllingGlobe = false;
+});
+
 renderer.domElement.addEventListener('pointerup', (event) => {
   if (!pointerStart || Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y) > 5) {
     pointerStart = null;
     return;
   }
   pointerStart = null;
+  selectStoryAtPoint(event);
+});
+
+renderer.domElement.addEventListener('click', (event) => {
+  selectStoryAtPoint(event);
+});
+
+renderer.domElement.addEventListener('pointermove', (event) => {
+  if (event.buttons !== 0) {
+    renderer.domElement.style.cursor = 'grabbing';
+    return;
+  }
+  const bounds = renderer.domElement.getBoundingClientRect();
+  const projectedPosition = new THREE.Vector3();
+  let hovered = false;
+  for (const marker of markerMeshes) {
+    if (!marker.visible) continue;
+    marker.getWorldPosition(projectedPosition);
+    projectedPosition.project(camera);
+    if (projectedPosition.z < -1 || projectedPosition.z > 1) continue;
+    const screenX = (projectedPosition.x * 0.5 + 0.5) * bounds.width + bounds.left;
+    const screenY = (-projectedPosition.y * 0.5 + 0.5) * bounds.height + bounds.top;
+    if (Math.hypot(event.clientX - screenX, event.clientY - screenY) <= 55) {
+      hovered = true;
+      break;
+    }
+  }
+  renderer.domElement.style.cursor = hovered ? 'pointer' : 'grab';
+});
+
+function selectStoryAtPoint(event) {
   const bounds = renderer.domElement.getBoundingClientRect();
   pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
   pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(markerMeshes.filter((marker) => marker.visible), true)[0];
-  if (hit) selectStory(hit.object.userData.storyId);
-});
+  const signalObjects = impactGroup.visible
+    ? [...impactRings, impactCore]
+    : [];
+  const hitTargets = [
+    ...markerMeshes.filter((marker) => marker.visible),
+    ...signalObjects
+  ];
+  let hitStoryId = null;
+  const projectedPosition = new THREE.Vector3();
+  let closestMarker = null;
+  let closestDistance = 55;
+  for (const marker of markerMeshes) {
+    if (!marker.visible) continue;
+    marker.getWorldPosition(projectedPosition);
+    projectedPosition.project(camera);
+    if (projectedPosition.z < -1 || projectedPosition.z > 1) continue;
+    const screenX = (projectedPosition.x * 0.5 + 0.5) * bounds.width + bounds.left;
+    const screenY = (-projectedPosition.y * 0.5 + 0.5) * bounds.height + bounds.top;
+    const distance = Math.hypot(event.clientX - screenX, event.clientY - screenY);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestMarker = marker;
+    }
+  }
+  if (closestMarker) hitStoryId = closestMarker.userData.storyId;
+
+  const hit = hitStoryId
+    ? null
+    : raycaster.intersectObjects(hitTargets, true)[0];
+  if (hitStoryId) {
+    selectStory(hitStoryId);
+  } else if (hit) {
+    const storyId = hit.object.userData.storyId;
+    if (storyId) selectStory(storyId);
+  }
+}
 
 window.addEventListener('resize', resize);
 animate();
@@ -322,6 +406,7 @@ async function loadFeeds(options = {}) {
 function setContentMode(mode) {
   activeContent = mode;
   stories = mode === 'news' ? newsStories : eventStories;
+  if (liveNewsLink) liveNewsLink.hidden = mode !== 'news';
   currentFilter = '全部';
   selectedId = null;
   wildfireEffect.group.visible = false;
@@ -391,6 +476,10 @@ function categoryColor(category) {
   return categoryPalette[Math.abs(hash) % categoryPalette.length];
 }
 
+function getStoryImpactScale(story) {
+  return getEventImpactScale(story);
+}
+
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',
@@ -407,7 +496,7 @@ function localizedCategory(category) {
 }
 
 function localizedLocationAccuracy(story) {
-  if (story.category === '全球新闻') return t('locationNews');
+  if (story.category === '新闻联播') return t('locationNews');
   if (story.locationAccuracy === 'USGS 震中坐标') return t('locationUs');
   if (story.locationAccuracy === '报告坐标') return t('locationReported');
   if (story.locationAccuracy === '范围中心估算') return t('locationArea');
@@ -575,6 +664,7 @@ function createMarker(story) {
   const color = story.category === '野火'
     ? '#ff7a22'
     : categoryColor(story.sourceCountry || story.category);
+  const impactScale = getStoryImpactScale(story);
   const group = new THREE.Group();
   group.position.copy(latLonToVector(story.lat, story.lon, 1.018));
   group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), group.position.clone().normalize());
@@ -591,11 +681,13 @@ function createMarker(story) {
     new THREE.SphereGeometry(story.category === '野火' ? 0.03 : 0.055, 16, 16),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false })
   );
+  halo.userData.storyId = story.id;
   group.add(halo);
   const impactRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.07, 0.0025, 8, 48),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false })
   );
+  impactRing.userData.storyId = story.id;
   impactRing.rotation.x = Math.PI / 2;
   impactRing.position.y = 0.004;
   impactRing.visible = false;
@@ -603,6 +695,7 @@ function createMarker(story) {
   group.userData.halo = halo;
   group.userData.impactRing = impactRing;
   group.userData.story = story;
+  group.userData.impactScale = impactScale;
   return group;
 }
 
@@ -678,6 +771,20 @@ function selectStory(id, stopRotation = true, focus = true) {
     <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? t('newsMapLocation') : story.category === '野火' ? t('wildfireEffect') : t('impactEffect')}</strong><small>${isNews ? t('newsMapNote') : story.category === '野火' ? t('wildfireNote') : t('impactNote')}</small></span></div>
     <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `${t('newsProvider')} · ${escapeHtml(locationAccuracy)}` : `${story.sourceName === 'USGS' ? t('usgsProvider') : t('nasaProvider')} · ${escapeHtml(locationAccuracy)}`}</small></span></div>
   `;
+  if (detailCard) {
+    detailCard.classList.remove('selected-feedback');
+    void detailCard.offsetWidth;
+    detailCard.classList.add('selected-feedback');
+    const detailBounds = detailCard.getBoundingClientRect();
+    if (detailBounds.top < 0 || detailBounds.bottom > window.innerHeight) {
+      detailCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+  if (impactStatus) {
+    impactStatus.classList.remove('selected-feedback');
+    void impactStatus.offsetWidth;
+    impactStatus.classList.add('selected-feedback');
+  }
 }
 
 function createWildfireEffect() {
@@ -897,8 +1004,10 @@ function showImpact(story) {
     ? '#ff7a22'
     : categoryColor(story.sourceCountry || story.category);
   impactCore.material.color.set(impactColor);
+  impactCore.userData.storyId = story.id;
   for (const ring of impactRings) {
     ring.material.color.set(impactColor);
+    ring.userData.storyId = story.id;
   }
 }
 
@@ -947,23 +1056,29 @@ function resize() {
 function animate() {
   requestAnimationFrame(animate);
   const time = performance.now() * 0.001;
-  globeGroup.quaternion.slerp(targetGlobeQuaternion, 0.04);
+  if (!isControllingGlobe) {
+    globeGroup.quaternion.slerp(targetGlobeQuaternion, 0.08);
+  }
+  const selectedStory = stories.find((story) => story.id === selectedId);
+  const selectedScale = selectedStory ? getStoryImpactScale(selectedStory) : 1;
   impactRings.forEach((ring, index) => {
     const phase = (time * 0.38 + index / impactRings.length) % 1;
-    ring.scale.setScalar(0.8 + phase * 3.8);
-    ring.material.opacity = (1 - phase) * 0.58;
+    ring.scale.setScalar(selectedScale * selectedScale * (0.8 + phase * 4.8));
+    ring.material.opacity = (1 - phase) * 0.68;
   });
+  impactCore.scale.setScalar(selectedScale);
   for (const marker of markerMeshes) {
-    const pulse = 1 + Math.sin(time * 2.5 + marker.position.x * 5) * 0.11;
+    const impactScale = marker.userData.impactScale;
+    const pulse = impactScale * (1 + Math.sin(time * 2.5 + marker.position.x * 5) * 0.11);
     marker.userData.halo.scale.setScalar(pulse);
     marker.userData.halo.material.opacity = marker.userData.storyId === selectedId
       ? marker.userData.story.category === '野火' ? 0.3 : 0.42
       : marker.userData.story.category === '野火' ? 0.12 : 0.22;
-    marker.scale.setScalar(marker.userData.storyId === selectedId ? 1.18 : 1);
+    marker.scale.setScalar(impactScale * (marker.userData.storyId === selectedId ? 1.18 : 1));
     const impactRing = marker.userData.impactRing;
     if (overviewMode && impactRing.visible) {
       const phase = (time * 0.32 + stories.indexOf(marker.userData.story) / stories.length) % 1;
-      impactRing.scale.setScalar(0.7 + phase * 2.2);
+      impactRing.scale.setScalar(impactScale * impactScale * (0.7 + phase * 2.8));
       impactRing.material.opacity = (1 - phase) * 0.46;
     }
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchGlobalNews, normalizeEarthquakes, normalizeEvents, normalizeGlobalNews, normalizeCountryName } from './news.js';
+import { fetchGlobalNews, getEventImpactScale, normalizeEarthquakes, normalizeEvents, normalizeGlobalNews, normalizeCountryName } from './news.js';
 
 test('loads GDELT JSONP results and reuses the successful local cache', async (context) => {
   const savedGlobals = ['window', 'document', 'localStorage'].map((name) => [
@@ -24,7 +24,7 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
         assert.equal(requestUrl.searchParams.get('format'), 'jsonp');
         assert.equal(requestUrl.searchParams.get('maxrecords'), '100');
         assert.equal(requestUrl.searchParams.get('timespan'), '1d');
-        assert.match(requestUrl.searchParams.get('query'), /election|politics|economy/);
+        assert.equal(requestUrl.searchParams.get('query'), 'domain:cctv.com');
         const callbackName = requestUrl.searchParams.get('callback');
         queueMicrotask(() => globalThis.window[callbackName]({
           articles: [{
@@ -52,12 +52,13 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
 
   assert.equal(firstResult.fromCache, false);
   assert.equal(cachedResult.fromCache, true);
-  assert.equal(cachedResult.stories[0].sourceCountry, 'Japan');
-  assert.equal(cachedResult.stories[0].lon, 138);
-  assert.equal(cachedResult.stories[0].lat, 36);
+  assert.equal(cachedResult.stories[0].sourceCountry, '中央广播电视总台');
+  assert.equal(cachedResult.stories[0].lon, 116.4074);
+  assert.equal(cachedResult.stories[0].lat, 39.9042);
+  assert.equal(cachedResult.stories[0].category, '新闻联播');
 });
 
-test('maps global news to reporting-country centroids without dropping valid country results', () => {
+test('maps CCTV Xinwen Lianbo stories to the official broadcaster location', () => {
   const articles = Array.from({ length: 6 }, (_, index) => ({
     title: `US headline ${index}`,
     url: `https://example.com/us-${index}`,
@@ -82,18 +83,28 @@ test('maps global news to reporting-country centroids without dropping valid cou
   const stories = normalizeGlobalNews(articles, countryCentroids);
 
   assert.equal(stories.length, 7);
-  assert.equal(stories.filter((story) => story.sourceCountry === 'United States').length, 6);
-  assert.equal(stories[0].lon, -98);
-  assert.equal(stories[0].lat, 39);
-  assert.equal(stories[6].sourceCountry, 'Russia');
-  assert.match(stories[0].summary, /不是事件发生地/);
-  assert.equal(stories[0].locationAccuracy, '国家中心位置估算，不代表事件发生地');
+  assert.equal(stories.filter((story) => story.sourceCountry === '中央广播电视总台').length, 7);
+  assert.equal(stories[0].lon, 116.4074);
+  assert.equal(stories[0].lat, 39.9042);
+  assert.equal(stories[0].category, '新闻联播');
+  assert.match(stories[0].summary, /中央广播电视总台/);
+  assert.equal(stories[0].locationAccuracy, '央视新闻联播官方报道');
 });
 
 test('normalizes GDELT country names to match Natural Earth map names', () => {
   assert.equal(normalizeCountryName('United States'), 'unitedstatesofamerica');
   assert.equal(normalizeCountryName("Côte d'Ivoire"), 'cotedivoire');
   assert.equal(normalizeCountryName('Dem. Rep. Congo'), 'demrepcongo');
+});
+
+test('earthquake signal scales follow magnitude instead of remaining the same', () => {
+  const small = getEventImpactScale({ category: '地震', magnitude: 2.5 });
+  const moderate = getEventImpactScale({ category: '地震', magnitude: 5.0 });
+  const strong = getEventImpactScale({ category: '地震', magnitude: 8.5 });
+
+  assert.ok(moderate > small);
+  assert.ok(strong > moderate);
+  assert.ok(strong / small > 2);
 });
 
 test('normalizes an event using its latest point geometry and source', () => {
@@ -171,5 +182,6 @@ test('normalizes global USGS earthquake records into linked globe events', () =>
   assert.equal(stories[0].lat, -7.4437);
   assert.equal(stories[0].lon, 128.1716);
   assert.equal(stories[0].sourceName, 'USGS');
+  assert.equal(stories[0].magnitude, 4.9);
   assert.match(stories[0].summary, /震级 4.9/);
 });

@@ -93,6 +93,22 @@ button { font: inherit; }
 .edition-divider { margin: 0 8px; color: #435666; }
 .topbar-right { display: flex; align-items: center; gap: 12px; }
 .panel-status { display: flex; align-items: center; gap: 7px; }
+.live-news-link {
+  padding: 5px 8px;
+  border: 1px solid rgba(113, 215, 161, 0.28);
+  border-radius: 4px;
+  background: rgba(113, 215, 161, 0.08);
+  color: #a4dfbd;
+  font-size: 9px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.live-news-link:hover {
+  border-color: rgba(113, 215, 161, 0.62);
+  background: rgba(113, 215, 161, 0.14);
+  color: #cef4dc;
+}
 .refresh-button { width: 28px; height: 28px; flex: 0 0 28px; font-size: 15px; }
 .refresh-button:disabled { cursor: wait; opacity: 0.45; }
 .today { color: #8c9dad; font-size: 11px; }
@@ -254,6 +270,20 @@ h2 { margin-bottom: 0; color: #e7f0f6; font-size: 19px; font-weight: 500; letter
 .news-item:hover .news-arrow, .news-item.selected .news-arrow { color: var(--cyan); transform: translate(2px, -2px); }
 
 .detail-card { margin-top: auto; padding: 14px 13px 12px; border: 1px solid rgba(102, 200, 239, 0.15); border-radius: 5px; background: linear-gradient(135deg, rgba(23, 53, 70, 0.56), rgba(14, 33, 47, 0.48)); }
+.detail-card.selected-feedback {
+  animation: detail-selected 700ms ease-out;
+  border-color: rgba(102, 200, 239, 0.75);
+  box-shadow: 0 0 18px rgba(102, 200, 239, 0.16);
+}
+.impact-status.selected-feedback { animation: detail-selected-status 700ms ease-out; }
+@keyframes detail-selected {
+  0% { background: rgba(102, 200, 239, 0.22); transform: translateY(-2px); }
+  100% { background: linear-gradient(135deg, rgba(23, 53, 70, 0.56), rgba(14, 33, 47, 0.48)); transform: translateY(0); }
+}
+@keyframes detail-selected-status {
+  0% { opacity: 0.45; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
+}
 .detail-kicker { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; color: #8ca3b3; font-size: 9px; letter-spacing: 0.06em; }
 .detail-line { width: 13px; height: 1px; background: var(--cyan); }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #8298a7; font-size: 9px; }

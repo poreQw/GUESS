@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#07111b" />
-    <meta name="description" content="在 3D 地球上浏览全球新闻报道来源和自然事件。" />
-    <title>环球现场 · 全球新闻与自然事件</title>
+    <meta name="description" content="在 3D 地球上浏览新闻联播报道来源和自然事件。" />
+    <title>环球现场 · 新闻联播与自然事件</title>
   </head>
   <body>
     <div class="app-shell">
@@ -14,7 +14,7 @@
           <span class="brand-mark" aria-hidden="true">◎</span>
           <span><span data-i18n="brand">环球现场</span><span class="brand-sub">WORLD DESK</span></span>
         </a>
-        <div class="edition"><span class="live-dot"></span> <span id="edition-label" data-i18n="edition">全球新闻与自然事件</span> <span class="edition-divider">/</span> GDELT · NASA · USGS</div>
+        <div class="edition"><span class="live-dot"></span> <span id="edition-label" data-i18n="edition">新闻联播与自然事件</span> <span class="edition-divider">/</span> CCTV · NASA · USGS</div>
         <div class="topbar-right">
           <span class="today" id="today"></span>
           <a class="solar-link" href="/GUESS/solar.html" data-i18n="solar">太阳系探索 ☉</a>
@@ -31,7 +31,7 @@
       </header>
 
       <main class="dashboard">
-        <section class="globe-section" aria-label="3D 全球新闻与自然事件地球" data-i18n-aria="globeSection">
+        <section class="globe-section" aria-label="3D 新闻联播与自然事件地球" data-i18n-aria="globeSection">
           <div class="globe-heading">
             <div>
               <p class="eyebrow" data-i18n="worldEyebrow">THE WORLD, IN CONTEXT</p>
@@ -48,7 +48,7 @@
             <div class="orbital-label label-east" data-i18n="longitude">东经 116°</div>
             <div class="impact-status" aria-live="polite">
               <span class="impact-status-dot"></span>
-              <span><strong id="impact-title" data-i18n="impactLoading">正在载入全球新闻</strong><small id="impact-caption" data-i18n="impactLoadingCaption">连接 GDELT 新闻数据源</small></span>
+              <span><strong id="impact-title" data-i18n="impactLoading">正在载入新闻联播</strong><small id="impact-caption" data-i18n="impactLoadingCaption">连接 CCTV 新闻联播数据源</small></span>
             </div>
             <div class="globe-vignette"></div>
             <div class="loading" id="loading" data-i18n="loadingGlobe">正在绘制地球…</div>
@@ -56,24 +56,25 @@
           </div>
           <div class="globe-footer">
             <span><i class="legend-marker"></i><span id="map-legend-label" data-i18n="legendNews">媒体来源国 · 3D 报道分布示意</span></span>
-            <span class="footer-note">Natural Earth · GDELT · NASA EONET · USGS</span>
+            <span class="footer-note">Natural Earth · CCTV · NASA EONET · USGS</span>
           </div>
         </section>
 
-        <aside class="news-panel" aria-label="全球新闻和自然事件" data-i18n-aria="panelLabel">
+        <aside class="news-panel" aria-label="新闻联播和自然事件" data-i18n-aria="panelLabel">
           <div class="panel-top">
             <div>
               <p class="eyebrow" data-i18n="coverage">GLOBAL COVERAGE</p>
-              <h2 id="panel-title" data-i18n="news">全球新闻</h2>
+              <h2 id="panel-title" data-i18n="news">新闻联播</h2>
             </div>
             <div class="panel-status">
               <span class="sample-badge" id="feed-status" role="status" aria-live="polite" data-i18n="statusConnecting">正在连接</span>
+              <a class="live-news-link" id="live-news-link" href="https://tv.cctv.com/live/cctv1/" target="_blank" rel="noopener noreferrer" data-i18n="watchLive">观看直播</a>
               <button class="icon-button refresh-button" id="refresh-news" type="button" title="刷新数据" data-i18n-title="refreshData" aria-label="刷新数据" data-i18n-aria="refreshData">↻</button>
             </div>
           </div>
 
           <div class="content-tabs" id="content-tabs" role="tablist" aria-label="内容类型" data-i18n-aria="tabsLabel">
-            <button class="content-tab active" id="news-tab" type="button" role="tab" data-content="news" aria-selected="true"><span data-i18n="news">全球新闻</span> <span id="news-count">--</span></button>
+            <button class="content-tab active" id="news-tab" type="button" role="tab" data-content="news" aria-selected="true"><span data-i18n="news">新闻联播</span> <span id="news-count">--</span></button>
             <button class="content-tab" id="events-tab" type="button" role="tab" data-content="events" aria-selected="false"><span data-i18n="events">自然事件</span> <span id="events-count">--</span></button>
           </div>
 
@@ -90,7 +91,7 @@
 
           <div class="panel-footnote">
             <span class="info-icon">i</span>
-            <p data-i18n="footnote">全球新闻来自 GDELT；新闻地图点表示媒体来源国，不是事件地点。自然事件保留 NASA EONET 与 USGS 数据，坐标/脉冲按上游精度说明。</p>
+            <p data-i18n="footnote">新闻联播内容来自 CCTV；新闻地图点位于中央广播电视总台所在地，不代表报道中的事件地点。自然事件保留 NASA EONET 与 USGS 数据。</p>
           </div>
         </aside>
       </main>

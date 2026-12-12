@@ -4,9 +4,10 @@ import { defaultLanguage, supportedLanguages, translate } from './i18n.js';
 
 test('provides the news interface in Korean, Chinese, and English', () => {
   assert.deepEqual(supportedLanguages, ['ko', 'zh', 'en']);
-  assert.equal(translate('ko', 'news'), '글로벌 뉴스');
-  assert.equal(translate('zh', 'news'), '全球新闻');
-  assert.equal(translate('en', 'news'), 'Global News');
+  assert.equal(translate('ko', 'news'), '뉴스 리안보');
+  assert.equal(translate('zh', 'news'), '新闻联播');
+  assert.equal(translate('en', 'news'), 'Xinwen Lianbo');
+  assert.equal(translate('zh', 'watchLive'), '观看直播');
 });
 
 test('falls back to Chinese for unsupported languages and to the key for missing strings', () => {

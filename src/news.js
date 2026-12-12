@@ -1,11 +1,30 @@
 const EONET_EVENTS_URL = 'https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=50';
 const USGS_EARTHQUAKES_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
 const GDELT_DOC_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
-const GDELT_QUERY = '(election OR politics OR government OR conflict OR economy OR business OR technology OR science OR health OR climate OR sports OR culture OR education OR migration)';
-const NEWS_CACHE_KEY = 'guess-global-news-v1';
+const GDELT_QUERY = 'domain:cctv.com';
+const NEWS_CACHE_KEY = 'guess-xinwen-lianbo-v1';
 const NEWS_CACHE_TTL = 10 * 60 * 1000;
 const GDELT_REQUEST_INTERVAL = 5 * 1000;
 let lastGdeltRequestAt = 0;
+
+export function getEventImpactScale(story) {
+  if (story?.category === '地震') {
+    const magnitude = Number.isFinite(story.magnitude)
+      ? story.magnitude
+      : Number.parseFloat(String(story.summary || '').match(/震级 ([\d.]+)/)?.[1]);
+    if (Number.isFinite(magnitude)) {
+      const normalized = Math.max(0, Math.min(1, (magnitude - 2.5) / 6.5));
+      return 0.62 + normalized * normalized * 1.38;
+    }
+  }
+  if (story?.category === '野火') return 1.15;
+  if (story?.category === '火山') return 1.25;
+  if (story?.category === '强风暴') return 1.05;
+  if (story?.category === '洪水') return 0.95;
+  if (story?.category === '海洋警报') return 0.85;
+  if (story?.category === '新闻联播') return 0.55;
+  return 0.75;
+}
 
 const countryAliases = {
   unitedstates: 'unitedstatesofamerica',
@@ -159,13 +178,13 @@ export function normalizeGlobalNews(articles, countryCentroids) {
     return [{
       id: `gdelt-${index}`,
       title: article.title,
-      summary: `报道来源国：${article.sourcecountry} · 语言：${article.language || '未提供'}。地图位置是媒体来源国，不是事件发生地。`,
-      category: '全球新闻',
-      sourceCountry: article.sourcecountry,
-      lat: position[1],
-      lon: position[0],
-      locationLabel: `${article.sourcecountry} · 媒体来源国`,
-      locationAccuracy: '国家中心位置估算，不代表事件发生地',
+      summary: `来源：中央广播电视总台 CCTV · 语言：${article.language || '未提供'}。地图位置为央视新闻联播来源地，北京。`,
+      category: '新闻联播',
+      sourceCountry: '中央广播电视总台',
+      lat: 39.9042,
+      lon: 116.4074,
+      locationLabel: '中央广播电视总台 · 北京',
+      locationAccuracy: '央视新闻联播官方报道',
       date,
       sourceName: article.domain || new URL(url).hostname,
       sourceUrl: url,
@@ -232,6 +251,7 @@ export function normalizeEarthquakes(features) {
       title: properties.title,
       summary: `${magnitude}${depthText}`,
       category: '地震',
+      magnitude: Number.isFinite(properties.mag) ? properties.mag : null,
       lat,
       lon,
       locationLabel: formatCoordinates(lat, lon),
