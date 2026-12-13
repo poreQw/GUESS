@@ -6,9 +6,9 @@
     <meta name="theme-color" content="#07111b" />
     <meta name="description" content="在 3D 地球上浏览新闻联播报道来源和自然事件。" />
     <title>环球现场 · 新闻联播与自然事件</title>
-    <script type="module" crossorigin src="/GUESS/assets/main-DIYQm2aq.js"></script>
-    <link rel="modulepreload" crossorigin href="/GUESS/assets/OrbitControls-ByRt0Ro4.js">
-    <link rel="stylesheet" crossorigin href="/GUESS/assets/main-Dq83BMAr.css">
+    <script type="module" crossorigin src="/GUESS/assets/main-D4YFh4Ci.js"></script>
+    <link rel="modulepreload" crossorigin href="/GUESS/assets/OrbitControls-CjjfPciS.js">
+    <link rel="stylesheet" crossorigin href="/GUESS/assets/main-Cdceavnx.css">
   </head>
   <body>
     <div class="app-shell">
@@ -42,11 +42,21 @@
               <p class="globe-caption" data-i18n="globeCaption">拖动旋转地球 · 滚轮缩放 · 选择光点查看详情</p>
             </div>
             <div class="globe-heading-side">
+              <button class="map-mode-switch" id="map-mode-switch" type="button" aria-label="地图显示模式" data-i18n-aria="mapModeLabel" aria-pressed="false" data-i18n="mapFlat">平面图</button>
               <button class="overview-toggle" id="overview-toggle" type="button" aria-pressed="false" data-i18n="overview">全域透视</button>
               <div class="story-count"><strong id="story-count">--</strong><span data-i18n="countItems">条目</span></div>
             </div>
           </div>
           <div class="globe-stage" id="globe-stage" aria-label="3D 地球可视化" data-i18n-aria="globeStage">
+            <div class="flat-map" id="flat-map" aria-label="平面世界地图" data-i18n-aria="flatMapStage" hidden></div>
+            <div class="terrain-legend" id="terrain-legend" hidden>
+              <div class="terrain-legend-heading">
+                <strong data-i18n="terrainTitle">地形海拔</strong>
+                <span id="terrain-status" data-i18n="terrainLoading">正在载入高程数据…</span>
+              </div>
+              <div class="terrain-scale"><span data-i18n="terrainLow">低地</span><i></i><span data-i18n="terrainHigh">高地</span></div>
+              <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer" data-i18n="terrainCredit">高程数据：AWS Terrain Tiles</a>
+            </div>
             <div class="orbital-label label-north" data-i18n="latitude">北纬 40°</div>
             <div class="orbital-label label-east" data-i18n="longitude">东经 116°</div>
             <div class="impact-status" aria-live="polite">
