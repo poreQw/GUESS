@@ -14,10 +14,12 @@ let currentLanguage = getPreferredLanguage();
 const countryCentroids = makeCountryCentroids();
 
 const stage = document.querySelector('#globe-stage');
+const flatMap = document.querySelector('#flat-map');
+const terrainLegend = document.querySelector('#terrain-legend');
+const terrainStatus = document.querySelector('#terrain-status');
+const mapModeToggle = document.querySelector('#map-mode-switch');
 const newsList = document.querySelector('#news-list');
 const detailContent = document.querySelector('#detail-content');
-const detailCard = document.querySelector('#detail-card');
-const impactStatus = document.querySelector('.impact-status');
 const loading = document.querySelector('#loading');
 const storyCount = document.querySelector('#story-count');
 const feedStatus = document.querySelector('#feed-status');
@@ -29,6 +31,7 @@ const eventsTab = document.querySelector('#events-tab');
 const newsCount = document.querySelector('#news-count');
 const eventsCount = document.querySelector('#events-count');
 const panelTitle = document.querySelector('#panel-title');
+const globeCaption = document.querySelector('.globe-caption');
 const globeHintLabel = document.querySelector('#globe-hint-label');
 const mapLegendLabel = document.querySelector('#map-legend-label');
 const impactTitle = document.querySelector('#impact-title');
@@ -83,6 +86,10 @@ let stories = [];
 let markerMeshes = [];
 const markerById = new Map();
 let activeContent = 'news';
+let mapMode = 'globe';
+let terrainReliefDataUrl = null;
+let terrainLoadPromise = null;
+let terrainState = 'idle';
 let selectedId = null;
 let currentFilter = '全部';
 let overviewMode = false;
@@ -151,6 +158,9 @@ languageSelect.addEventListener('change', () => {
     console.warn('Unable to save the selected language:', error);
   }
   applyTranslations();
+  globeCaption.textContent = t(mapMode === 'flat' ? 'flatMapCaption' : 'globeCaption');
+  if (mapMode === 'flat') renderFlatMap();
+  updateTerrainStatus();
   updateOverviewLabels();
   if (feedsLoaded) {
     const previousFilter = currentFilter;
@@ -212,6 +222,46 @@ overviewToggle.addEventListener('click', () => {
   updateOverviewMode();
 });
 
+flatMap.addEventListener('click', (event) => {
+  const marker = event.target.closest('[data-story-id]');
+  if (marker) {
+    selectStory(marker.dataset.storyId);
+    return;
+  }
+  const svg = flatMap.querySelector('svg');
+  if (!svg) return;
+  const bounds = svg.getBoundingClientRect();
+  const scale = Math.min(bounds.width / 1000, bounds.height / 500);
+  const offsetX = (bounds.width - scale * 1000) / 2;
+  const offsetY = (bounds.height - scale * 500) / 2;
+  const x = (event.clientX - bounds.left - offsetX) / scale;
+  const y = (event.clientY - bounds.top - offsetY) / scale;
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (const candidate of flatMap.querySelectorAll('.flat-marker')) {
+    const distance = Math.hypot(
+      Number(candidate.dataset.mapX) - x,
+      Number(candidate.dataset.mapY) - y
+    );
+    if (distance < nearestDistance) {
+      nearest = candidate;
+      nearestDistance = distance;
+    }
+  }
+  if (nearest && nearestDistance <= 14 / scale) selectStory(nearest.dataset.storyId);
+});
+
+flatMap.addEventListener('keydown', (event) => {
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-story-id]')) {
+    event.preventDefault();
+    selectStory(event.target.dataset.storyId);
+  }
+});
+
+mapModeToggle.addEventListener('click', () => {
+  setMapMode(mapMode === 'flat' ? 'globe' : 'flat');
+});
+
 if (refreshNewsButton) {
   refreshNewsButton.addEventListener('click', () => {
     refreshNewsButton.disabled = true;
@@ -242,37 +292,6 @@ renderer.domElement.addEventListener('pointerup', (event) => {
     return;
   }
   pointerStart = null;
-  selectStoryAtPoint(event);
-});
-
-renderer.domElement.addEventListener('click', (event) => {
-  selectStoryAtPoint(event);
-});
-
-renderer.domElement.addEventListener('pointermove', (event) => {
-  if (event.buttons !== 0) {
-    renderer.domElement.style.cursor = 'grabbing';
-    return;
-  }
-  const bounds = renderer.domElement.getBoundingClientRect();
-  const projectedPosition = new THREE.Vector3();
-  let hovered = false;
-  for (const marker of markerMeshes) {
-    if (!marker.visible) continue;
-    marker.getWorldPosition(projectedPosition);
-    projectedPosition.project(camera);
-    if (projectedPosition.z < -1 || projectedPosition.z > 1) continue;
-    const screenX = (projectedPosition.x * 0.5 + 0.5) * bounds.width + bounds.left;
-    const screenY = (-projectedPosition.y * 0.5 + 0.5) * bounds.height + bounds.top;
-    if (Math.hypot(event.clientX - screenX, event.clientY - screenY) <= 55) {
-      hovered = true;
-      break;
-    }
-  }
-  renderer.domElement.style.cursor = hovered ? 'pointer' : 'grab';
-});
-
-function selectStoryAtPoint(event) {
   const bounds = renderer.domElement.getBoundingClientRect();
   pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
   pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
@@ -284,35 +303,12 @@ function selectStoryAtPoint(event) {
     ...markerMeshes.filter((marker) => marker.visible),
     ...signalObjects
   ];
-  let hitStoryId = null;
-  const projectedPosition = new THREE.Vector3();
-  let closestMarker = null;
-  let closestDistance = 55;
-  for (const marker of markerMeshes) {
-    if (!marker.visible) continue;
-    marker.getWorldPosition(projectedPosition);
-    projectedPosition.project(camera);
-    if (projectedPosition.z < -1 || projectedPosition.z > 1) continue;
-    const screenX = (projectedPosition.x * 0.5 + 0.5) * bounds.width + bounds.left;
-    const screenY = (-projectedPosition.y * 0.5 + 0.5) * bounds.height + bounds.top;
-    const distance = Math.hypot(event.clientX - screenX, event.clientY - screenY);
-    if (distance < closestDistance) {
-      closestDistance = distance;
-      closestMarker = marker;
-    }
-  }
-  if (closestMarker) hitStoryId = closestMarker.userData.storyId;
-
-  const hit = hitStoryId
-    ? null
-    : raycaster.intersectObjects(hitTargets, true)[0];
-  if (hitStoryId) {
-    selectStory(hitStoryId);
-  } else if (hit) {
+  const hit = raycaster.intersectObjects(hitTargets, true)[0];
+  if (hit) {
     const storyId = hit.object.userData.storyId;
     if (storyId) selectStory(storyId);
   }
-}
+});
 
 window.addEventListener('resize', resize);
 animate();
@@ -346,6 +342,7 @@ function applyTranslations() {
   document.querySelectorAll('[data-i18n-title]').forEach((element) => {
     element.title = t(element.dataset.i18nTitle);
   });
+  updateMapModeLabel();
   setToday();
 }
 
@@ -412,9 +409,7 @@ function setContentMode(mode) {
   wildfireEffect.group.visible = false;
   panelTitle.textContent = mode === 'news' ? t('news') : t('events');
   globeHintLabel.textContent = mode === 'news' ? t('hintNews') : t('hintEvents');
-  mapLegendLabel.textContent = mode === 'news'
-    ? t('legendNews')
-    : t('legendEvents');
+  updateMapLegend();
   newsTab.classList.toggle('active', mode === 'news');
   newsTab.setAttribute('aria-selected', String(mode === 'news'));
   eventsTab.classList.toggle('active', mode === 'events');
@@ -466,6 +461,264 @@ function updateMarkerVisibility() {
     marker.visible = visibleIds.has(marker.userData.storyId);
     marker.userData.impactRing.visible = overviewMode && marker.visible;
   }
+  if (mapMode === 'flat') renderFlatMap();
+}
+
+function setMapMode(mode) {
+  mapMode = mode === 'flat' ? 'flat' : 'globe';
+  const isFlat = mapMode === 'flat';
+  stage.classList.toggle('flat-mode', isFlat);
+  flatMap.hidden = !isFlat;
+  mapModeToggle.classList.toggle('active', isFlat);
+  mapModeToggle.setAttribute('aria-pressed', String(isFlat));
+  updateMapModeLabel();
+  overviewToggle.hidden = isFlat;
+  terrainLegend.hidden = !isFlat;
+  globeCaption.textContent = t(isFlat ? 'flatMapCaption' : 'globeCaption');
+  controls.enabled = !isFlat;
+  controls.autoRotate = !isFlat && !overviewMode && selectedId === null;
+  updateMapLegend();
+  if (isFlat) {
+    renderFlatMap();
+    loadTerrainRelief();
+  } else resize();
+}
+
+function updateMapModeLabel() {
+  mapModeToggle.textContent = t(mapMode === 'flat' ? 'mapGlobe' : 'mapFlat');
+}
+
+function updateMapLegend() {
+  const key = activeContent === 'news'
+    ? mapMode === 'flat' ? 'legendNewsFlat' : 'legendNews'
+    : mapMode === 'flat' ? 'legendEventsFlat' : 'legendEvents';
+  mapLegendLabel.textContent = t(key);
+}
+
+function renderFlatMap() {
+  if (!flatMap || mapMode !== 'flat') return;
+
+  const countries = feature(worldTopology, worldTopology.objects.countries).features;
+  const collection = { type: 'FeatureCollection', features: countries };
+  const projection = createFlatMapProjection(collection);
+  const path = geoPath(projection);
+  const gridPath = path(geoGraticule().step([30, 30])());
+  const landMaskPath = path(collection);
+  const countryPaths = countries
+    .filter((country) => country.geometry)
+    .map((country) => `<path class="${terrainReliefDataUrl ? 'flat-relief-country' : 'flat-country'}" d="${path(country)}"></path>`)
+    .join('');
+  const reliefLayer = terrainReliefDataUrl
+    ? `<image class="flat-relief" href="${terrainReliefDataUrl}" x="0" y="0" width="1000" height="500" preserveAspectRatio="none"></image>`
+    : '';
+  const positions = new Map();
+  const markerGroups = stories.filter(matchesCurrentFilter).map((story) => {
+    const position = projection([story.lon, story.lat]);
+    if (!position || !position.every(Number.isFinite)) return '';
+    const key = `${Math.round(position[0])}:${Math.round(position[1])}`;
+    const overlapIndex = positions.get(key) || 0;
+    positions.set(key, overlapIndex + 1);
+    const spread = overlapIndex ? 2 + Math.sqrt(overlapIndex) * 2.2 : 0;
+    const angle = overlapIndex * 2.4;
+    const x = position[0] + Math.cos(angle) * spread;
+    const y = position[1] + Math.sin(angle) * spread;
+    const color = story.category === '野火' ? '#ff7a22' : categoryColor(story.sourceCountry || story.category);
+    const radius = 2.2 + Math.min(getEventImpactScale(story), 2) * 1.4;
+    const selected = story.id === selectedId;
+    return `
+      <g class="flat-marker ${selected ? 'selected' : ''}" data-story-id="${escapeHtml(story.id)}" data-map-x="${x}" data-map-y="${y}" tabindex="0" role="button" aria-label="${escapeHtml(story.title)}" style="color:${color}">
+        <title>${escapeHtml(story.title)}</title>
+        <circle class="flat-marker-ring" cx="${x}" cy="${y}" r="5"></circle>
+        <circle class="flat-marker-core" cx="${x}" cy="${y}" r="${radius}" fill="${color}"></circle>
+      </g>
+    `;
+  }).join('');
+
+  flatMap.innerHTML = `
+    <svg viewBox="0 0 1000 500" role="group" aria-label="${escapeHtml(t('flatMapStage'))}" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <linearGradient id="flat-ocean" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#102c42"></stop>
+          <stop offset="1" stop-color="#091a29"></stop>
+        </linearGradient>
+        <clipPath id="flat-land-mask">
+          <path d="${landMaskPath}" fill-rule="evenodd"></path>
+        </clipPath>
+      </defs>
+      <rect x="0" y="0" width="1000" height="500" fill="url(#flat-ocean)"></rect>
+      <g clip-path="url(#flat-land-mask)">${reliefLayer}</g>
+      <path class="flat-grid" d="${gridPath}"></path>
+      ${countryPaths}
+      ${markerGroups}
+    </svg>
+  `;
+}
+
+function createFlatMapProjection(collection) {
+  return geoEquirectangular().fitExtent([[22, 14], [978, 486]], collection);
+}
+
+function updateTerrainStatus() {
+  const key = terrainState === 'ready'
+    ? 'terrainReady'
+    : terrainState === 'unavailable'
+      ? 'terrainUnavailable'
+      : 'terrainLoading';
+  terrainStatus.textContent = t(key);
+}
+
+function loadTerrainRelief() {
+  if (terrainLoadPromise) return terrainLoadPromise;
+  terrainState = 'loading';
+  updateTerrainStatus();
+  terrainLoadPromise = createTerrainReliefDataUrl()
+    .then((dataUrl) => {
+      terrainReliefDataUrl = dataUrl;
+      terrainState = 'ready';
+      updateTerrainStatus();
+      renderFlatMap();
+    })
+    .catch((error) => {
+      terrainState = 'unavailable';
+      updateTerrainStatus();
+      console.warn('Unable to load terrain elevation tiles:', error);
+    });
+  return terrainLoadPromise;
+}
+
+async function createTerrainReliefDataUrl() {
+  const zoom = 2;
+  const tileSize = 256;
+  const tilesPerAxis = 2 ** zoom;
+  const sourceCanvas = document.createElement('canvas');
+  sourceCanvas.width = tileSize * tilesPerAxis;
+  sourceCanvas.height = tileSize * tilesPerAxis;
+  const sourceContext = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  const tileRequests = [];
+
+  for (let tileY = 0; tileY < tilesPerAxis; tileY += 1) {
+    for (let tileX = 0; tileX < tilesPerAxis; tileX += 1) {
+      tileRequests.push((async () => {
+        const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${zoom}/${tileX}/${tileY}.png`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Terrain tile returned HTTP ${response.status}`);
+        const bitmap = await createImageBitmap(await response.blob());
+        sourceContext.drawImage(bitmap, tileX * tileSize, tileY * tileSize);
+        bitmap.close();
+      })());
+    }
+  }
+
+  const tileResults = await Promise.allSettled(tileRequests);
+  const loadedTiles = tileResults.filter((result) => result.status === 'fulfilled').length;
+  if (loadedTiles < 12) {
+    throw new Error(`Only ${loadedTiles} of ${tileRequests.length} terrain tiles loaded`);
+  }
+
+  const source = sourceContext.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+  const width = 1000;
+  const height = 500;
+  const outputCanvas = document.createElement('canvas');
+  outputCanvas.width = width;
+  outputCanvas.height = height;
+  const outputContext = outputCanvas.getContext('2d');
+  const output = outputContext.createImageData(width, height);
+  const countries = feature(worldTopology, worldTopology.objects.countries).features;
+  const projection = createFlatMapProjection({ type: 'FeatureCollection', features: countries });
+  const sourceWidth = sourceCanvas.width;
+  const sourceHeight = sourceCanvas.height;
+  const elevations = new Float32Array(sourceWidth * sourceHeight);
+
+  for (let pixel = 0; pixel < elevations.length; pixel += 1) {
+    const channel = pixel * 4;
+    elevations[pixel] = source.data[channel] * 256 +
+      source.data[channel + 1] +
+      source.data[channel + 2] / 256 -
+      32768;
+  }
+
+  function sampleElevation(longitude, latitude) {
+    const latitudeRadians = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(latitude, -85.0511, 85.0511));
+    const mercatorY = (1 - Math.log(Math.tan(Math.PI / 4 + latitudeRadians / 2)) / Math.PI) / 2;
+    const sourceX = (((longitude + 180) / 360) * sourceWidth + sourceWidth) % sourceWidth;
+    const sourceY = THREE.MathUtils.clamp(mercatorY * sourceHeight, 0, sourceHeight - 1);
+    const x0 = Math.floor(sourceX);
+    const y0 = Math.floor(sourceY);
+    const x1 = (x0 + 1) % sourceWidth;
+    const y1 = Math.min(y0 + 1, sourceHeight - 1);
+    const xWeight = sourceX - x0;
+    const yWeight = sourceY - y0;
+    const top = THREE.MathUtils.lerp(
+      elevations[y0 * sourceWidth + x0],
+      elevations[y0 * sourceWidth + x1],
+      xWeight
+    );
+    const bottom = THREE.MathUtils.lerp(
+      elevations[y1 * sourceWidth + x0],
+      elevations[y1 * sourceWidth + x1],
+      xWeight
+    );
+    return THREE.MathUtils.lerp(top, bottom, yWeight);
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const coordinates = projection.invert([x + 0.5, y + 0.5]);
+      if (!coordinates || Math.abs(coordinates[1]) > 85.0511) continue;
+      const [longitude, latitude] = coordinates;
+      const elevation = sampleElevation(longitude, latitude);
+      if (!Number.isFinite(elevation) || elevation < -1200) continue;
+      const left = sampleElevation(longitude - 0.7, latitude);
+      const right = sampleElevation(longitude + 0.7, latitude);
+      const north = sampleElevation(longitude, latitude + 0.7);
+      const south = sampleElevation(longitude, latitude - 0.7);
+      const shade = THREE.MathUtils.clamp(
+        0.9 + (left - right) * 0.00022 + (south - north) * 0.00016,
+        0.66,
+        1.28
+      );
+      const color = terrainColor(elevation, shade);
+      const offset = (y * width + x) * 4;
+      output.data[offset] = color[0];
+      output.data[offset + 1] = color[1];
+      output.data[offset + 2] = color[2];
+      output.data[offset + 3] = 238;
+    }
+  }
+
+  outputContext.putImageData(output, 0, 0);
+  return outputCanvas.toDataURL('image/png');
+}
+
+function terrainColor(elevation, shade) {
+  const stops = [
+    [-500, [43, 79, 91]],
+    [-100, [54, 91, 86]],
+    [0, [48, 91, 73]],
+    [250, [77, 116, 77]],
+    [800, [126, 133, 87]],
+    [1800, [151, 129, 94]],
+    [3200, [181, 157, 125]],
+    [5000, [211, 199, 171]],
+    [7000, [242, 237, 222]]
+  ];
+  let lower = stops[0];
+  let upper = stops[stops.length - 1];
+  for (let index = 1; index < stops.length; index += 1) {
+    if (elevation <= stops[index][0]) {
+      lower = stops[index - 1];
+      upper = stops[index];
+      break;
+    }
+  }
+  const amount = THREE.MathUtils.clamp(
+    (elevation - lower[0]) / (upper[0] - lower[0]),
+    0,
+    1
+  );
+  return lower[1].map((channel, index) => Math.round(
+    THREE.MathUtils.clamp(THREE.MathUtils.lerp(channel, upper[1][index], amount) * shade, 0, 255)
+  ));
 }
 
 function categoryColor(category) {
@@ -771,20 +1024,7 @@ function selectStory(id, stopRotation = true, focus = true) {
     <div class="detail-impact"><span class="impact-note-icon">◎</span><span><strong>${isNews ? t('newsMapLocation') : story.category === '野火' ? t('wildfireEffect') : t('impactEffect')}</strong><small>${isNews ? t('newsMapNote') : story.category === '野火' ? t('wildfireNote') : t('impactNote')}</small></span></div>
     <div class="detail-source"><span class="source-avatar">${escapeHtml(story.icon)}</span><span><strong>${sourceLink}</strong><small>${isNews ? `${t('newsProvider')} · ${escapeHtml(locationAccuracy)}` : `${story.sourceName === 'USGS' ? t('usgsProvider') : t('nasaProvider')} · ${escapeHtml(locationAccuracy)}`}</small></span></div>
   `;
-  if (detailCard) {
-    detailCard.classList.remove('selected-feedback');
-    void detailCard.offsetWidth;
-    detailCard.classList.add('selected-feedback');
-    const detailBounds = detailCard.getBoundingClientRect();
-    if (detailBounds.top < 0 || detailBounds.bottom > window.innerHeight) {
-      detailCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }
-  if (impactStatus) {
-    impactStatus.classList.remove('selected-feedback');
-    void impactStatus.offsetWidth;
-    impactStatus.classList.add('selected-feedback');
-  }
+  if (mapMode === 'flat') renderFlatMap();
 }
 
 function createWildfireEffect() {

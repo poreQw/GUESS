@@ -3,7 +3,9 @@ const USGS_EARTHQUAKES_URL = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/
 const GDELT_DOC_URL = 'https://api.gdeltproject.org/api/v2/doc/doc';
 const GDELT_QUERY = 'domain:cctv.com';
 const NEWS_CACHE_KEY = 'guess-xinwen-lianbo-v1';
-const NEWS_CACHE_TTL = 10 * 60 * 1000;
+const NEWS_CACHE_TTL = 24 * 60 * 60 * 1000;
+const NEWS_FAILURE_COOLDOWN_KEY = 'guess-xinwen-lianbo-retry-after';
+const NEWS_FAILURE_COOLDOWN = 15 * 60 * 1000;
 const GDELT_REQUEST_INTERVAL = 5 * 1000;
 let lastGdeltRequestAt = 0;
 
@@ -57,11 +59,16 @@ export async function fetchGlobalNews(countryCentroids, options = {}) {
   }
 
   const refreshCache = readAnyNewsCache();
+  if (isNewsRequestCoolingDown()) {
+    const cachedStories = normalizeGlobalNews(refreshCache || [], countryCentroids);
+    if (cachedStories.length) return { stories: cachedStories, fromCache: true };
+  }
+
   const url = new URL(GDELT_DOC_URL);
   url.searchParams.set('query', GDELT_QUERY);
   url.searchParams.set('mode', 'artlist');
-  url.searchParams.set('maxrecords', '100');
-  url.searchParams.set('timespan', '1d');
+  url.searchParams.set('maxrecords', '50');
+  url.searchParams.set('timespan', '3d');
   url.searchParams.set('sort', 'DateDesc');
 
   url.searchParams.set('format', 'jsonp');
@@ -70,22 +77,54 @@ export async function fetchGlobalNews(countryCentroids, options = {}) {
   try {
     payload = await fetchGdeltJsonp(url);
   } catch (error) {
-    if (Array.isArray(refreshCache)) {
-      const cachedStories = normalizeGlobalNews(refreshCache, countryCentroids);
-      if (cachedStories.length) return { stories: cachedStories, fromCache: true };
-    }
+    setNewsRequestCooldown();
+    const cachedStories = normalizeGlobalNews(refreshCache || [], countryCentroids);
+    if (cachedStories.length) return { stories: cachedStories, fromCache: true };
     throw error;
   }
   if (!Array.isArray(payload.articles)) {
-    throw new Error('response did not contain an articles list');
+    return useCachedNewsOrThrow(refreshCache, countryCentroids, 'response did not contain an articles list');
   }
 
   const stories = normalizeGlobalNews(payload.articles, countryCentroids);
   if (!stories.length) {
-    throw new Error('no recent articles could be mapped to a reporting country');
+    return useCachedNewsOrThrow(refreshCache, countryCentroids, 'no recent CCTV articles were returned');
   }
+  clearNewsRequestCooldown();
   writeNewsCache(payload.articles);
   return { stories, fromCache: false };
+}
+
+function useCachedNewsOrThrow(articles, countryCentroids, message) {
+  setNewsRequestCooldown();
+  const stories = normalizeGlobalNews(articles || [], countryCentroids);
+  if (stories.length) return { stories, fromCache: true };
+  throw new Error(message);
+}
+
+function isNewsRequestCoolingDown() {
+  try {
+    return Number(localStorage.getItem(NEWS_FAILURE_COOLDOWN_KEY)) > Date.now();
+  } catch (error) {
+    console.warn('Unable to check CCTV news retry cooldown:', error);
+    return false;
+  }
+}
+
+function setNewsRequestCooldown() {
+  try {
+    localStorage.setItem(NEWS_FAILURE_COOLDOWN_KEY, String(Date.now() + NEWS_FAILURE_COOLDOWN));
+  } catch (error) {
+    console.warn('Unable to save CCTV news retry cooldown:', error);
+  }
+}
+
+function clearNewsRequestCooldown() {
+  try {
+    localStorage.removeItem(NEWS_FAILURE_COOLDOWN_KEY);
+  } catch (error) {
+    console.warn('Unable to clear CCTV news retry cooldown:', error);
+  }
 }
 
 function createGdeltCallbackName() {
@@ -110,7 +149,7 @@ function fetchGdeltJsonpOnce(url, attempt) {
       completed = true;
       cleanup();
       reject(new Error('GDELT DOC API request timed out'));
-    }, 20000);
+    }, 10000);
 
     function cleanup() {
       window.clearTimeout(timeout);
@@ -141,13 +180,7 @@ function fetchGdeltJsonpOnce(url, attempt) {
       if (completed) return;
       completed = true;
       cleanup();
-      if (attempt < 2) {
-        waitFor(GDELT_REQUEST_INTERVAL).then(() => {
-          fetchGdeltJsonpOnce(new URL(url), attempt + 1).then(resolve, reject);
-        });
-      } else {
-        reject(new Error('GDELT DOC API response did not invoke its JSONP callback'));
-      }
+      reject(new Error('GDELT DOC API response did not invoke its JSONP callback'));
     };
     document.head.append(script);
   });

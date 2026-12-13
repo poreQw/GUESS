@@ -8,6 +8,8 @@ test('provides the news interface in Korean, Chinese, and English', () => {
   assert.equal(translate('zh', 'news'), '新闻联播');
   assert.equal(translate('en', 'news'), 'Xinwen Lianbo');
   assert.equal(translate('zh', 'watchLive'), '观看直播');
+  assert.equal(translate('zh', 'mapFlat'), '平面图');
+  assert.equal(translate('en', 'mapFlat'), 'Flat map');
 });
 
 test('falls back to Chinese for unsupported languages and to the key for missing strings', () => {

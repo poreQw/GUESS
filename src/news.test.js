@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchGlobalNews, getEventImpactScale, normalizeEarthquakes, normalizeEvents, normalizeGlobalNews, normalizeCountryName } from './news.js';
 
-test('loads GDELT JSONP results and reuses the successful local cache', async (context) => {
+test('loads CCTV news, uses stale data after an empty result, and reuses cache', async (context) => {
   const savedGlobals = ['window', 'document', 'localStorage'].map((name) => [
     name,
     Object.getOwnPropertyDescriptor(globalThis, name)
   ]);
   const cache = new Map();
+  let serveEmpty = false;
+  let requestCount = 0;
   globalThis.localStorage = {
     getItem: (key) => cache.get(key) || null,
-    setItem: (key, value) => cache.set(key, value)
+    setItem: (key, value) => cache.set(key, value),
+    removeItem: (key) => cache.delete(key)
   };
   globalThis.window = {
     setTimeout,
@@ -20,14 +23,15 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
     createElement: () => ({ remove() {} }),
     head: {
       append(script) {
+        requestCount += 1;
         const requestUrl = new URL(script.src);
         assert.equal(requestUrl.searchParams.get('format'), 'jsonp');
-        assert.equal(requestUrl.searchParams.get('maxrecords'), '100');
-        assert.equal(requestUrl.searchParams.get('timespan'), '1d');
+        assert.equal(requestUrl.searchParams.get('maxrecords'), '50');
+        assert.equal(requestUrl.searchParams.get('timespan'), '3d');
         assert.equal(requestUrl.searchParams.get('query'), 'domain:cctv.com');
         const callbackName = requestUrl.searchParams.get('callback');
         queueMicrotask(() => globalThis.window[callbackName]({
-          articles: [{
+          articles: serveEmpty ? [] : [{
             title: 'Global headline',
             url: 'https://example.com/global',
             seendate: '20261208T090000Z',
@@ -56,6 +60,17 @@ test('loads GDELT JSONP results and reuses the successful local cache', async (c
   assert.equal(cachedResult.stories[0].lon, 116.4074);
   assert.equal(cachedResult.stories[0].lat, 39.9042);
   assert.equal(cachedResult.stories[0].category, '新闻联播');
+
+  const cachedPayload = JSON.parse(cache.get('guess-xinwen-lianbo-v1'));
+  cachedPayload.expiresAt = 0;
+  cache.set('guess-xinwen-lianbo-v1', JSON.stringify(cachedPayload));
+  serveEmpty = true;
+  const staleResult = await fetchGlobalNews(countryCentroids, { forceRefresh: true });
+  assert.equal(staleResult.fromCache, true);
+  assert.equal(staleResult.stories.length, 1);
+  const requestsAfterFailure = requestCount;
+  await fetchGlobalNews(countryCentroids, { forceRefresh: true });
+  assert.equal(requestCount, requestsAfterFailure);
 });
 
 test('maps CCTV Xinwen Lianbo stories to the official broadcaster location', () => {
